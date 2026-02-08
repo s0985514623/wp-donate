@@ -19,15 +19,17 @@ const targetPath = path.resolve(__dirname, '../js/dist/manifest.json')
 
 // move manifest.json
 
-if (!fs.existsSync(originPath)) {
-  //if originPath exists
-
-  console.log('❌ manifest.json not found!')
-} else {
+// Vite 5 writes manifest.json directly to js/dist/manifest.json by default.
+// Older setups used js/dist/.vite/manifest.json. Support both.
+if (fs.existsSync(targetPath)) {
+  console.log('✅ manifest.json already exists at js/dist/manifest.json')
+} else if (fs.existsSync(originPath)) {
   fs.rename(originPath, targetPath, (err) => {
     if (err) {
       throw err
     }
     console.log('✅ move manifest.json to js/dist/manifest.json success!')
   })
+} else {
+  console.log('❌ manifest.json not found!')
 }

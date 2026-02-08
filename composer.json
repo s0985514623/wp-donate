@@ -30,7 +30,8 @@
 	},
 	"require": {
 		"kucrut/vite-for-wp": "^0.12",
-		"j7-dev/wp-utils": "0.3.9"
+		"j7-dev/wp-utils": "0.3.9",
+		"setasign/fpdi": "2.6"
 	},
 	"require-dev": {
 		"squizlabs/php_codesniffer": "@stable",

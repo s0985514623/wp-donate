@@ -1,16 +1,16 @@
 <?php
 /**
- * Plugin Name:       WP React Plugin (DEV)
- * Plugin URI:        https://github.com/j7-dev/wp-react-plugin
- * Description:       WP React Plugin is a boilerplate for creating a WordPress plugin with React, Tailwind, TypeScript, React Query v4, SCSS and Vite.
- * Version:           4.0.14
+ * Plugin Name:       WP Donate
+ * Plugin URI:        https://github.com/s0985514623/wp-donate
+ * Description:       基金會-捐款功能
+ * Version:           1.0.0
  * Requires at least: 5.7
  * Requires PHP:      8.0
- * Author:            J7
- * Author URI:        https://github.com/j7-dev
+ * Author:            Ren
+ * Author URI:        https://github.com/s0985514623
  * License:           GPL v2 or later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain:       wp_react_plugin
+ * Text Domain:       wp_donate
  * Domain Path:       /languages
  * Tags: vite, react, tailwind, typescript, react-query, scss, WordPress, WordPress plugin
  */
@@ -55,8 +55,8 @@ final class Plugin {
 
 		$this->init(
 			[
-				'app_name'    => 'Wp React Plugin',
-				'github_repo' => 'https://github.com/j7-dev/wp-react-plugin',
+				'app_name'    => 'wp donate',
+				'github_repo' => 'https://github.com/s0985514623/wp-donate',
 				'callback'    => [ Bootstrap::class, 'instance' ],
 			]
 		);

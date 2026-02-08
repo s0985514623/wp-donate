@@ -1,0 +1,564 @@
+<?php
+/**
+ * Fluent Forms Handler
+ */
+
+declare(strict_types=1);
+
+namespace J7\WpReactPlugin\Forms;
+
+use J7\WpReactPlugin\Plugin;
+use J7\WpReactPlugin\Payment\NewebPayAPI;
+use J7\WpReactPlugin\Models\Donation;
+
+if (class_exists('J7\WpReactPlugin\Forms\FluentFormsHandler')) {
+	return;
+}
+
+/**
+ * Class FluentFormsHandler
+ */
+final class FluentFormsHandler {
+	use \J7\WpUtils\Traits\SingletonTrait;
+
+	/**
+	 * Form field mapping option name
+	 */
+	const MAPPING_OPTION = 'wp_donate_form_field_mapping';
+
+	/**
+	 * Constructor
+	 */
+	public function __construct() {
+		// Hook into Fluent Forms submission - use priority 5 to run before other hooks
+		\add_action('fluentform/submission_inserted', [__CLASS__, 'handle_form_submission'], 5, 3);
+		\add_action('fluentform_submission_inserted', [__CLASS__, 'handle_form_submission'], 5, 3);
+		
+		// Modify form submission response to include payment redirect - use priority 20 to run after payment is stored
+		\add_filter('fluentform/submission_confirmation', [__CLASS__, 'modify_submission_response'], 20, 5);
+	}
+
+	/**
+	 * Get form schema and create mapping
+	 *
+	 * @param int $form_id Form ID.
+	 * @return array<string, mixed>|false Mapping data or false on failure.
+	 */
+	public static function get_form_schema(int $form_id) {
+		if (!function_exists('wpFluent')) {
+			return false;
+		}
+
+		$form = wpFluent()->table('fluentform_forms')->where('id', $form_id)->first();
+
+		if (!$form || !isset($form->form_fields)) {
+			return false;
+		}
+
+		$form_fields = \json_decode($form->form_fields, true);
+
+		if (!isset($form_fields['fields'])) {
+			return false;
+		}
+
+		$schema_hash = \md5(\wp_json_encode($form_fields['fields']));
+
+		return [
+			'form_id'     => $form_id,
+			'schema_hash' => $schema_hash,
+			'updated_at'  => \time(),
+			'fields'      => $form_fields['fields'],
+		];
+	}
+
+	/**
+	 * Save form field mapping
+	 *
+	 * @param int   $form_id Form ID.
+	 * @param array<string, mixed> $mapping Field mapping.
+	 * @return bool Success or failure.
+	 */
+	public static function save_field_mapping(int $form_id, array $mapping): bool {
+		$schema = self::get_form_schema($form_id);
+
+		if ($schema === false) {
+			return false;
+		}
+
+		$mapping_data = [
+			'form_id'     => $form_id,
+			'schema_hash' => $schema['schema_hash'],
+			'updated_at'  => \time(),
+			'mapping'     => $mapping,
+		];
+
+		\update_option(self::MAPPING_OPTION . '_' . $form_id, $mapping_data);
+
+		return true;
+	}
+
+	/**
+	 * Get form field mapping
+	 *
+	 * @param int $form_id Form ID.
+	 * @return array<string, mixed>|false Mapping data or false.
+	 */
+	public static function get_field_mapping(int $form_id) {
+		$mapping = \get_option(self::MAPPING_OPTION . '_' . $form_id, false);
+
+		if ($mapping === false) {
+			return false;
+		}
+
+		// Check if schema has changed
+		$current_schema = self::get_form_schema($form_id);
+		if ($current_schema && isset($mapping['schema_hash'])) {
+			if ($mapping['schema_hash'] !== $current_schema['schema_hash']) {
+				// Schema has changed, notify admin
+				\do_action('wp_donate_form_schema_changed', $form_id, $mapping, $current_schema);
+			}
+		}
+
+		return $mapping;
+	}
+
+	/**
+	 * Handle form submission
+	 *
+	 * @param int   $insert_id Submission ID.
+	 * @param array<string, mixed> $form_data Form data.
+	 * @param object $form Form object.
+	 * @return void
+	 */
+	public static function handle_form_submission(int $insert_id, array $form_data, object $form): void {
+		// Get settings
+		$settings = \get_option('wp_donate_settings', []);
+		$form_ids = isset($settings['form_id']) ? $settings['form_id'] : '';
+
+		if (empty($form_ids)) {
+			return;
+		}
+
+		// Check if this form ID should be intercepted
+		$form_id_list = \array_map('trim', \explode(',', $form_ids));
+		$form_id_list = \array_filter($form_id_list);
+
+		if (!\in_array((string) $form->id, $form_id_list, true)) {
+			return;
+		}
+
+		// Log the submission
+		\error_log('WP Donate: Intercepted Fluent Forms submission - Form ID: ' . $form->id . ', Submission ID: ' . $insert_id);
+
+		// Get field mapping
+		$mapping = self::get_field_mapping($form->id);
+
+		if ($mapping === false || empty($mapping['mapping'])) {
+			\error_log('WP Donate: No field mapping found for form ID: ' . $form->id);
+			\do_action('wp_donate_mapping_not_found', $form->id, $insert_id);
+			return;
+		}
+
+		// Extract data using mapping
+		$extracted_data = self::extract_data_with_mapping($form_data, $mapping['mapping']);
+
+		if (empty($extracted_data)) {
+			\error_log('WP Donate: Failed to extract data from form submission');
+			return;
+		}
+
+		// Validate required fields
+		$required_fields = ['donor_name', 'donor_email', 'amount'];
+		foreach ($required_fields as $field) {
+			if (empty($extracted_data[$field])) {
+				\error_log('WP Donate: Missing required field: ' . $field);
+				\do_action('wp_donate_missing_required_field', $field, $insert_id);
+				return;
+			}
+		}
+
+		// Create donation record
+		$donation_data = [
+			'form_id'      => $form->id,
+			'entry_id'     => $insert_id,
+			'donor_name'   => \is_array($extracted_data['donor_name']) ? \implode(' ', $extracted_data['donor_name']) : (string) $extracted_data['donor_name'],
+			'donor_email'  => \is_array($extracted_data['donor_email']) ? $extracted_data['donor_email'][0] : (string) $extracted_data['donor_email'],
+			'tax_id'       => isset($extracted_data['receipt_title']) && !empty($extracted_data['receipt_title']) ? (\is_array($extracted_data['receipt_title']) ? \implode('', $extracted_data['receipt_title']) : (string) $extracted_data['receipt_title']) : null, // 收據抬頭存儲在 tax_id 欄位
+			'amount'       => (int) $extracted_data['amount'],
+			'status'       => Donation::STATUS_PENDING,
+			'donation_date' => \current_time('mysql'), // 初始日期，付款成功後會更新為付款日期
+			'ip'           => self::get_client_ip(),
+			'user_agent'   => $_SERVER['HTTP_USER_AGENT'] ?? '',
+			'user_id'      => \get_current_user_id() ?: null,
+		];
+
+		\error_log('WP Donate: Extracted data: ' . \wp_json_encode($extracted_data));
+
+		\error_log('WP Donate: Creating donation record with data: ' . \wp_json_encode($donation_data));
+		$donation_id = Donation::create($donation_data);
+
+		if ($donation_id === false) {
+			\error_log('WP Donate: Failed to create donation record');
+			\error_log('WP Donate: Donation data: ' . \wp_json_encode($donation_data));
+			global $wpdb;
+			if ($wpdb->last_error) {
+				\error_log('WP Donate: Database error: ' . $wpdb->last_error);
+			}
+			return;
+		}
+
+		\error_log('WP Donate: Donation record created successfully, ID: ' . $donation_id);
+
+		// Get donation record
+		$donation = Donation::get($donation_id);
+
+		if (!$donation) {
+			\error_log('WP Donate: Failed to retrieve donation record');
+			return;
+		}
+
+		// Prepare payment data for NewebPay
+		$payment_data = [
+			'order_no'        => $donation->donation_no,
+			'amount'           => $donation->amount,
+			'item_desc'        => $extracted_data['item_desc'] ?? $form->title ?? \esc_html__('捐款', 'wp_donate'),
+			'email'            => $donation->donor_email,
+			'customer_name'    => $donation->donor_name,
+			'phone'            => $extracted_data['donor_phone'] ?? '',
+			'payment_type'     => $extracted_data['payment_type'] ?? '',
+			'installments'     => $extracted_data['installments'] ?? 0,
+			'client_back_url'  => self::get_success_page_url(),
+		];
+
+		// ============================================
+		// 【步驟 1】準備藍新支付請求（後端）
+		// ============================================
+		// 此步驟會：
+		// 1. 準備支付參數（MerchantID, Amount, OrderNo 等）
+		// 2. 使用 AES-256-CBC 加密 TradeInfo
+		// 3. 計算 TradeSha（SHA256 簽名）
+		// 4. 返回支付請求數據（包含 api_url, merchant_id, trade_info, trade_sha）
+		// 注意：此步驟只是準備數據，尚未實際發送到藍新
+		// ============================================
+		$payment_request = NewebPayAPI::create_payment($payment_data);
+
+		if ($payment_request === false) {
+			\error_log('WP Donate: Failed to create payment request');
+			Donation::update($donation_id, ['status' => Donation::STATUS_FAILED]);
+			\do_action('wp_donate_payment_failed', $insert_id, $form_data, $form, 'payment_creation_failed');
+			return;
+		}
+
+		// Store payment request and donation ID
+		\error_log('WP Donate: Storing payment request for submission ' . $insert_id);
+		if (class_exists('\FluentForm\App\Helpers\Helper')) {
+			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_donation_id', $donation_id, $form->id);
+			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_payment_request', $payment_request, $form->id);
+			\error_log('WP Donate: Payment request stored using Helper');
+		} else {
+			if (function_exists('wpFluent')) {
+				wpFluent()->table('fluentform_submission_meta')->insert([
+					'response_id' => $insert_id,
+					'form_id'     => $form->id,
+					'meta_key'    => '_wp_donate_donation_id',
+					'value'       => $donation_id,
+					'created_at'  => \current_time('mysql'),
+					'updated_at'  => \current_time('mysql'),
+				]);
+				wpFluent()->table('fluentform_submission_meta')->insert([
+					'response_id' => $insert_id,
+					'form_id'     => $form->id,
+					'meta_key'    => '_wp_donate_payment_request',
+					'value'       => \maybe_serialize($payment_request),
+					'created_at'  => \current_time('mysql'),
+					'updated_at'  => \current_time('mysql'),
+				]);
+				\error_log('WP Donate: Payment request stored using wpFluent');
+			}
+		}
+
+
+		// Trigger action for payment processing
+		\do_action('wp_donate_payment_created', $donation_id, $insert_id, $form_data, $form, $payment_request);
+	}
+
+	/**
+	 * Modify form submission response to include payment redirect
+	 *
+	 * @param array<string, mixed> $return_data Return data.
+	 * @param object               $form Form object.
+	 * @param array<string, mixed> $confirmation Confirmation data.
+	 * @param int                  $insert_id Submission ID.
+	 * @param array<string, mixed> $form_data Form data.
+	 * @return array<string, mixed> Modified return data.
+	 */
+	public static function modify_submission_response(array $return_data, object $form, array $confirmation, int $insert_id, array $form_data): array {
+		\error_log('WP Donate: modify_submission_response called - Form ID: ' . $form->id . ', Submission ID: ' . $insert_id);
+		
+		// Get settings
+		$settings = \get_option('wp_donate_settings', []);
+		$form_ids = isset($settings['form_id']) ? $settings['form_id'] : '';
+
+		if (empty($form_ids)) {
+			\error_log('WP Donate: No form IDs configured');
+			return $return_data;
+		}
+
+		// Check if this form ID should be intercepted
+		$form_id_list = \array_map('trim', \explode(',', $form_ids));
+		$form_id_list = \array_filter($form_id_list);
+
+		if (!\in_array((string) $form->id, $form_id_list, true)) {
+			\error_log('WP Donate: Form ID ' . $form->id . ' not in configured list');
+			return $return_data;
+		}
+
+		\error_log('WP Donate: Form ID matches, getting payment request for submission ' . $insert_id);
+
+		// Get payment request from submission meta
+		$payment_request = null;
+		if (class_exists('\FluentForm\App\Helpers\Helper')) {
+			$payment_request = \FluentForm\App\Helpers\Helper::getSubmissionMeta($insert_id, '_wp_donate_payment_request', null);
+			\error_log('WP Donate: Payment request from Helper: ' . ($payment_request ? 'found' : 'not found'));
+		} else {
+			if (function_exists('wpFluent')) {
+				$meta = wpFluent()->table('fluentform_submission_meta')
+					->where('response_id', $insert_id)
+					->where('meta_key', '_wp_donate_payment_request')
+					->first();
+				if ($meta && isset($meta->value)) {
+					$payment_request = \maybe_unserialize($meta->value);
+					\error_log('WP Donate: Payment request from wpFluent: ' . ($payment_request ? 'found' : 'not found'));
+				} else {
+					\error_log('WP Donate: Payment request meta not found in database');
+				}
+			}
+		}
+
+		if (empty($payment_request) || !\is_array($payment_request)) {
+			\error_log('WP Donate: Payment request is empty or not an array');
+			return $return_data;
+		}
+
+		\error_log('WP Donate: Adding payment redirect to response data');
+		\error_log('WP Donate: Payment API URL: ' . ($payment_request['api_url'] ?? 'not set'));
+
+		// Modify return data to include payment redirect
+		$return_data['wp_donate_payment'] = [
+			'redirect' => true,
+			'payment_data' => $payment_request,
+		];
+
+		return $return_data;
+	}
+
+	/**
+	 * Extract data using field mapping
+	 *
+	 * @param array<string, mixed> $form_data Form data.
+	 * @param array<string, mixed> $mapping Field mapping.
+	 * @return array<string, mixed> Extracted data.
+	 */
+	private static function extract_data_with_mapping(array $form_data, array $mapping): array {
+		$extracted = [];
+
+		foreach ($mapping as $internal_key => $field_config) {
+			$ff_field_name = $field_config['field_name'] ?? '';
+
+			if (empty($ff_field_name)) {
+				continue;
+			}
+
+			$value = $form_data[$ff_field_name] ?? null;
+
+			if ($value === null) {
+				// Try to find by container class
+				$container_class = $field_config['container_class'] ?? '';
+				if (!empty($container_class)) {
+					// Search in form_data for matching field
+					foreach ($form_data as $key => $val) {
+						if (\strpos($key, $container_class) !== false) {
+							$value = $val;
+							break;
+						}
+					}
+				}
+			}
+
+			if ($value !== null) {
+				// Process value based on field type
+				$extracted[$internal_key] = self::process_field_value($internal_key, $value, $field_config);
+			}
+		}
+
+		return $extracted;
+	}
+
+	/**
+	 * Process field value based on type
+	 *
+	 * @param string                $internal_key Internal key.
+	 * @param mixed                 $value Field value.
+	 * @param array<string, mixed> $field_config Field configuration.
+	 * @return mixed Processed value.
+	 */
+	private static function process_field_value(string $internal_key, $value, array $field_config) {
+		// Handle array values (e.g., multi-select fields)
+		if (\is_array($value)) {
+			// For arrays, join with comma or take first value
+			if ($internal_key === 'amount') {
+				// For amount, take first value
+				$value = !empty($value) ? $value[0] : '';
+			} else {
+				// For other fields, join with comma
+				$value = \implode(', ', $value);
+			}
+		}
+
+		// Convert to string if not already
+		if (!\is_string($value) && !\is_numeric($value)) {
+			$value = '';
+		}
+
+		// Handle amount field
+		if ($internal_key === 'amount') {
+			// Remove thousand separators and convert to integer
+			$value = \str_replace([',', '，', ' '], '', (string) $value);
+			$value = \preg_replace('/[^\d.]/', '', $value);
+			return (int) \round((float) $value);
+		}
+
+		// Handle receipt_title field (stored in tax_id column)
+		if ($internal_key === 'receipt_title') {
+			// Just sanitize text, no validation needed
+			return \sanitize_text_field((string) $value);
+		}
+
+		// Default: sanitize text
+		return \sanitize_text_field((string) $value);
+	}
+
+	/**
+	 * Get client IP address
+	 *
+	 * @return string IP address.
+	 */
+	private static function get_client_ip(): string {
+		$ip_keys = [
+			'HTTP_CF_CONNECTING_IP',
+			'HTTP_X_REAL_IP',
+			'HTTP_X_FORWARDED_FOR',
+			'REMOTE_ADDR',
+		];
+
+		foreach ($ip_keys as $key) {
+			if (!empty($_SERVER[$key])) {
+				$ip = $_SERVER[$key];
+				if ($key === 'HTTP_X_FORWARDED_FOR') {
+					$ips = \explode(',', $ip);
+					$ip  = \trim($ips[0]);
+				}
+				if (\filter_var($ip, FILTER_VALIDATE_IP)) {
+					return $ip;
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Get success page URL
+	 *
+	 * @return string URL.
+	 */
+	private static function get_success_page_url(): string {
+		$settings = \get_option('wp_donate_settings', []);
+		$url      = $settings['success_page_url'] ?? '';
+
+		return $url ?: \home_url('/donate/thank-you/');
+	}
+
+	/**
+	 * Get failure page URL
+	 *
+	 * @return string URL.
+	 */
+	public static function get_failure_page_url(): string {
+		$settings = \get_option('wp_donate_settings', []);
+		$url      = $settings['failure_page_url'] ?? '';
+
+		return $url ?: \home_url('/donate/failed/');
+	}
+
+	/**
+	 * Get submission payment status
+	 *
+	 * @param int $insert_id Submission ID.
+	 * @return string Payment status.
+	 */
+	public static function get_payment_status(int $insert_id): string {
+		// Use Fluent Forms Helper if available
+		if (class_exists('\FluentForm\App\Helpers\Helper')) {
+			$status = \FluentForm\App\Helpers\Helper::getSubmissionMeta($insert_id, '_wp_donate_payment_status', 'pending');
+			return $status ?: 'pending';
+		}
+
+		// Fallback: use wpFluent directly
+		if (function_exists('wpFluent')) {
+			$meta = wpFluent()->table('fluentform_submission_meta')
+				->where('response_id', $insert_id)
+				->where('meta_key', '_wp_donate_payment_status')
+				->first();
+
+			if ($meta && isset($meta->value)) {
+				return $meta->value;
+			}
+		}
+
+		return 'pending';
+	}
+
+	/**
+	 * Update payment status
+	 *
+	 * @param int    $insert_id Submission ID.
+	 * @param string $status Payment status.
+	 * @param int    $form_id Form ID (optional).
+	 * @return void
+	 */
+	public static function update_payment_status(int $insert_id, string $status, int $form_id = 0): void {
+		// Get form_id if not provided
+		if (!$form_id && function_exists('wpFluent')) {
+			$submission = wpFluent()->table('fluentform_submissions')
+				->where('id', $insert_id)
+				->first();
+			if ($submission) {
+				$form_id = $submission->form_id;
+			}
+		}
+
+		// Use Fluent Forms Helper if available
+		if (class_exists('\FluentForm\App\Helpers\Helper') && $form_id) {
+			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_payment_status', $status, $form_id);
+		} else {
+			// Fallback: use wpFluent directly
+			if (function_exists('wpFluent')) {
+				wpFluent()->table('fluentform_submission_meta')
+					->updateOrInsert(
+						[
+							'response_id' => $insert_id,
+							'meta_key'    => '_wp_donate_payment_status',
+						],
+						[
+							'form_id'    => $form_id,
+							'value'      => $status,
+							'updated_at' => \current_time('mysql'),
+						]
+					);
+			}
+		}
+
+		\do_action('wp_donate_payment_status_updated', $insert_id, $status);
+	}
+}

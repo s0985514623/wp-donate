@@ -17,24 +17,30 @@ const queryClient = new QueryClient({
 	},
 })
 
-const app1Nodes = document.querySelectorAll(APP1_SELECTOR)
-const app2Nodes = document.querySelectorAll(APP2_SELECTOR)
+function initApps() {
+	const app1Selector = (APP1_SELECTOR as string) || '#my_app'
+	const app2Selector = (APP2_SELECTOR as string) || '#my_app_metabox'
+	const app1Nodes = document.querySelectorAll(app1Selector)
+	const app2Nodes = document.querySelectorAll(app2Selector)
 
-const mapping = [
-	{
-		els: app1Nodes,
-		App: App1,
-	},
-	{
-		els: app2Nodes,
-		App: App2,
-	},
-]
+	const mapping = [
+		{
+			els: app1Nodes,
+			App: App1,
+		},
+		{
+			els: app2Nodes,
+			App: App2,
+		},
+	]
 
-document.addEventListener('DOMContentLoaded', () => {
 	mapping.forEach(({ els, App }) => {
-		if (!!els) {
+		if (els && els.length > 0) {
 			els.forEach((el) => {
+				// Check if already rendered
+				if (el.hasChildNodes()) {
+					return
+				}
 				ReactDOM.createRoot(el).render(
 					<React.StrictMode>
 						<QueryClientProvider client={queryClient}>
@@ -48,4 +54,15 @@ document.addEventListener('DOMContentLoaded', () => {
 			})
 		}
 	})
-})
+}
+
+// Try immediately (in case DOM is already ready)
+if (document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', initApps)
+} else {
+	// DOM is already ready
+	initApps()
+}
+
+// Also try after a short delay to catch dynamically added elements
+setTimeout(initApps, 100)

@@ -1,6 +1,6 @@
 {
-	"name": "create-wp-react-plugin",
-	"version": "4.0.14",
+	"name": "wp-donate",
+	"version": "1.0.0",
 	"type": "module",
 	"scripts": {
 		"bootstrap": "pnpm && composer install --no-interaction",

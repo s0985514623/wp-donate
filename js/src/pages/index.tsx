@@ -1,57 +1,31 @@
-import { useState } from 'react'
-import reactLogo from '../assets/images/react.svg'
-import viteLogo from '../assets/images/vite.svg'
-import wpLogo from '../assets/images/wp.png'
-import GetRestPostsPage from './GetRestPosts'
+import ReportsPage from '@/pages/wp-donate/ReportsPage'
+import DonationDetailsPage from '@/pages/wp-donate/DonationDetailsPage'
+import PDFTemplatePage from '@/pages/wp-donate/PDFTemplatePage'
 
 function DefaultPage() {
-	const [
-		count,
-		setCount,
-	] = useState(0)
-	const [
-		showRestPosts,
-		setShowRestPosts,
-	] = useState(false)
+	const root = document.querySelector('#my_app') as HTMLElement | null
+	
+	// Try both camelCase and kebab-case
+	const page = root?.dataset?.wpDonatePage || root?.getAttribute('data-wp-donate-page') || ''
 
+	console.log('WP Donate: Page detected:', page, 'Root:', root)
+
+	if (page === 'reports') return <ReportsPage />
+	if (page === 'details') return <DonationDetailsPage />
+	if (page === 'pdf-template') return <PDFTemplatePage />
+
+	// Fallback (front-end / other screens)
 	return (
-		<div className="App py-20">
-			<div className="flex justify-center">
-				<a href="https://vitejs.dev" target="_blank" rel="noreferrer noopener">
-					<img src={viteLogo} className="logo" alt="Vite logo" />
-				</a>
-				<a href="https://reactjs.org" target="_blank" rel="noreferrer noopener">
-					<img src={reactLogo} className="logo" alt="React logo" />
-				</a>
-				<a
-					href="https://wordpress.org"
-					target="_blank"
-					rel="noreferrer noopener"
-				>
-					<img src={wpLogo} className="logo" alt="WordPress logo" />
-				</a>
-			</div>
-			<h1>Vite + React + WordPress</h1>
-			<div className="flex justify-center mb-8">
-				<button
-					type="button"
-					onClick={() => setCount((theCount) => theCount + 1)}
-				>
-					Count is {count}
-				</button>
-
-				<button type="button" onClick={() => setShowRestPosts(!showRestPosts)}>
-					Get Posts Example by REST API
-				</button>
-			</div>
-			<p>
-				Edit <code>src/App.tsx</code> and save to test HMR
+		<div className="p-6">
+			<h2 className="text-xl font-semibold mb-2">WP Donate</h2>
+			<p className="text-sm text-gray-600">
+				此頁目前沒有指定 UI（data-wp-donate-page: {page || '未設定'}）。
 			</p>
-			<p className="read-the-docs">
-				Click on the Vite, React and WordPress logos to learn more
-			</p>
-
-			{showRestPosts && <GetRestPostsPage />}
+			{root && (
+				<div className="mt-2 text-xs text-gray-400">
+					Debug: dataset = {JSON.stringify(root.dataset)}
+				</div>
+			)}
 		</div>
 	)
 }

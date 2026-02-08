@@ -1,0 +1,208 @@
+<?php
+/**
+ * Database Migration
+ */
+
+declare(strict_types=1);
+
+namespace J7\WpReactPlugin\Database;
+
+use J7\WpReactPlugin\Plugin;
+
+if (class_exists('J7\WpReactPlugin\Database\Migration')) {
+	return;
+}
+
+/**
+ * Class Migration
+ */
+final class Migration {
+	use \J7\WpUtils\Traits\SingletonTrait;
+
+	/**
+	 * Database version option name
+	 */
+	const DB_VERSION_OPTION = 'wp_donate_db_version';
+
+	/**
+	 * Current database version
+	 */
+	const DB_VERSION = '1.0.0';
+
+	/**
+	 * Constructor
+	 */
+	public function __construct() {
+		\add_action('admin_init', [__CLASS__, 'maybe_upgrade_database']);
+	}
+
+	/**
+	 * Check and upgrade database if needed
+	 *
+	 * @return void
+	 */
+	public static function maybe_upgrade_database(): void {
+		$current_version = \get_option(self::DB_VERSION_OPTION, '0.0.0');
+
+		if (\version_compare($current_version, self::DB_VERSION, '<')) {
+			self::create_tables();
+			\update_option(self::DB_VERSION_OPTION, self::DB_VERSION);
+		}
+	}
+
+	/**
+	 * Create all database tables
+	 *
+	 * @return void
+	 */
+	public static function create_tables(): void {
+		global $wpdb;
+
+		$charset_collate = $wpdb->get_charset_collate();
+		$prefix          = $wpdb->prefix;
+
+		require_once \ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		// Create wp_donations table
+		$donations_table = $prefix . 'donations';
+		$donations_sql   = "CREATE TABLE {$donations_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			donation_no VARCHAR(32) NOT NULL,
+			site_id BIGINT UNSIGNED NOT NULL DEFAULT 1,
+			form_id BIGINT UNSIGNED NOT NULL,
+			entry_id BIGINT UNSIGNED NULL,
+			donor_name VARCHAR(100) NOT NULL,
+			donor_email VARCHAR(191) NOT NULL,
+			tax_id VARCHAR(8) NULL,
+			amount INT UNSIGNED NOT NULL,
+			currency CHAR(3) NOT NULL DEFAULT 'TWD',
+			donation_date DATETIME NOT NULL,
+			status VARCHAR(20) NOT NULL,
+			purpose VARCHAR(191) NULL,
+			note TEXT NULL,
+			user_id BIGINT UNSIGNED NULL,
+			ip VARBINARY(16) NULL,
+			user_agent VARCHAR(255) NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			UNIQUE KEY uq_donation_no (donation_no),
+			KEY idx_donation_date (donation_date),
+			KEY idx_status_date (status, donation_date),
+			KEY idx_donor_email (donor_email),
+			KEY idx_tax_id (tax_id),
+			KEY idx_form_date (form_id, donation_date)
+		) {$charset_collate};";
+
+		\dbDelta($donations_sql);
+
+		// Create wp_donation_payments table
+		$payments_table = $prefix . 'donation_payments';
+		$payments_sql   = "CREATE TABLE {$payments_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			donation_id BIGINT UNSIGNED NOT NULL,
+			provider VARCHAR(20) NOT NULL DEFAULT 'newebpay',
+			merchant_order_no VARCHAR(50) NOT NULL,
+			trade_no VARCHAR(50) NULL,
+			payment_type VARCHAR(30) NULL,
+			amount INT UNSIGNED NOT NULL,
+			currency CHAR(3) NOT NULL DEFAULT 'TWD',
+			status VARCHAR(20) NOT NULL,
+			paid_at DATETIME NULL,
+			failure_reason TEXT NULL,
+			raw_request LONGTEXT NULL,
+			created_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			UNIQUE KEY uq_provider_merchant (provider, merchant_order_no),
+			KEY idx_donation_id (donation_id),
+			KEY idx_trade_no (trade_no),
+			KEY idx_status_paidat (status, paid_at),
+			CONSTRAINT fk_payments_donation
+				FOREIGN KEY (donation_id) REFERENCES {$donations_table}(id)
+				ON DELETE CASCADE
+		) {$charset_collate};";
+
+		\dbDelta($payments_sql);
+
+		// Create wp_donation_receipts table
+		$receipts_table = $prefix . 'donation_receipts';
+		$receipts_sql   = "CREATE TABLE {$receipts_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			donation_id BIGINT UNSIGNED NOT NULL,
+			receipt_no VARCHAR(50) NOT NULL,
+			template_id BIGINT UNSIGNED NOT NULL,
+			pdf_url TEXT NULL,
+			pdf_hash CHAR(64) NULL,
+			status VARCHAR(20) NOT NULL,
+			generated_at DATETIME NULL,
+			sent_at DATETIME NULL,
+			created_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			UNIQUE KEY uq_receipt_no (receipt_no),
+			KEY idx_donation_id (donation_id),
+			KEY idx_status_created (status, created_at),
+			CONSTRAINT fk_receipts_donation
+				FOREIGN KEY (donation_id) REFERENCES {$donations_table}(id)
+				ON DELETE CASCADE
+		) {$charset_collate};";
+
+		\dbDelta($receipts_sql);
+
+		// Create wp_donation_templates table
+		$templates_table = $prefix . 'donation_templates';
+		$templates_sql   = "CREATE TABLE {$templates_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			name VARCHAR(191) NOT NULL,
+			file_id BIGINT UNSIGNED NOT NULL,
+			mapping_json LONGTEXT NOT NULL,
+			is_active TINYINT(1) NOT NULL DEFAULT 1,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			KEY idx_active (is_active)
+		) {$charset_collate};";
+
+		\dbDelta($templates_sql);
+
+		// Add foreign key for receipts.template_id (after templates table is created)
+		$wpdb->query("ALTER TABLE {$receipts_table} ADD CONSTRAINT fk_receipts_template FOREIGN KEY (template_id) REFERENCES {$templates_table}(id) ON DELETE RESTRICT");
+
+		// Create wp_donation_export_logs table
+		$export_logs_table = $prefix . 'donation_export_logs';
+		$export_logs_sql   = "CREATE TABLE {$export_logs_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			user_name VARCHAR(255) NOT NULL,
+			exported_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			KEY idx_exported_at (exported_at),
+			KEY idx_user_name (user_name)
+		) {$charset_collate};";
+
+		\dbDelta($export_logs_sql);
+	}
+
+	/**
+	 * Drop all database tables (for uninstall)
+	 *
+	 * @return void
+	 */
+	public static function drop_tables(): void {
+		global $wpdb;
+
+		$prefix = $wpdb->prefix;
+
+		$tables = [
+			$prefix . 'donation_export_logs',
+			$prefix . 'donation_receipts',
+			$prefix . 'donation_payments',
+			$prefix . 'donation_templates',
+			$prefix . 'donations',
+		];
+
+		foreach ($tables as $table) {
+			$wpdb->query("DROP TABLE IF EXISTS {$table}");
+		}
+
+		\delete_option(self::DB_VERSION_OPTION);
+	}
+}

@@ -1,9 +1,35 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 // @ts-nocheck
 
-const APP_DOMAIN = 'wp_react_plugin_data' as string
+type MaybeEnvContainer = {
+	env?: Record<string, unknown>
+}
 
-const env = window?.[APP_DOMAIN]?.env
+const FALLBACK_DOMAINS = ['wp_donate_data', 'wp_react_plugin_data'] as const
+
+function findEnv(): Record<string, unknown> | undefined {
+	// 1) Try known domains first
+	for (const domain of FALLBACK_DOMAINS) {
+		const candidate = (window as any)?.[domain] as MaybeEnvContainer | undefined
+		if (candidate?.env) return candidate.env
+	}
+
+	// 2) Heuristic: find any `*_data` that contains `.env.API_URL`
+	try {
+		for (const key of Object.keys(window as any)) {
+			if (!key.endsWith('_data')) continue
+			const candidate = (window as any)[key] as MaybeEnvContainer | undefined
+			const env = candidate?.env
+			if (env && (env as any).API_URL) return env
+		}
+	} catch {
+		// ignore
+	}
+
+	return undefined
+}
+
+const env = findEnv()
 
 export const SITE_URL = env?.SITE_URL
 export const API_URL = env?.API_URL || '/wp-json'
