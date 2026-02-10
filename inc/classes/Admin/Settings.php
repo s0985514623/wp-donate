@@ -193,6 +193,19 @@ final class Settings {
 			]
 		);
 
+		// Register settings field: Default Payment Type
+		\add_settings_field(
+			'wp_donate_newebpay_default_payment_type',
+			\esc_html__('預設付款方式', 'wp_donate'),
+			[__CLASS__, 'render_newebpay_default_payment_type_field'],
+			self::MENU_SLUG,
+			'wp_donate_newebpay_section',
+			[
+				'label_for' => 'wp_donate_newebpay_default_payment_type',
+				'class'     => 'wp-donate-newebpay-default-payment-type-row',
+			]
+		);
+
 		// Register settings field: Return URL
 		\add_settings_field(
 			'wp_donate_newebpay_return_url',
@@ -340,6 +353,12 @@ final class Settings {
 		if (isset($input['newebpay_environment'])) {
 			$env = \sanitize_text_field($input['newebpay_environment']);
 			$sanitized['newebpay_environment'] = \in_array($env, ['test', 'production'], true) ? $env : 'test';
+		}
+
+		if (isset($input['newebpay_default_payment_type'])) {
+			$payment_type = \strtoupper(\trim(\sanitize_text_field($input['newebpay_default_payment_type'])));
+			$valid_payment_types = ['', 'CREDIT', 'VACC', 'CVS', 'BARCODE', 'WEBATM', 'LINEPAY', 'APPLEPAY', 'ANDROIDPAY', 'SAMSUNGPAY', 'TAIWANPAY', 'ESUNWALLET', 'BITOPAY', 'TWQR', 'EZPWECHAT', 'EZPALIPAY', 'FULA'];
+			$sanitized['newebpay_default_payment_type'] = \in_array($payment_type, $valid_payment_types, true) ? $payment_type : '';
 		}
 
 		if (isset($input['newebpay_return_url'])) {
@@ -526,6 +545,50 @@ final class Settings {
 		</select>
 		<p class="description">
 			<?php echo \esc_html__('選擇藍新金流的環境模式。', 'wp_donate'); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render NewebPay Default Payment Type field
+	 *
+	 * @param array $args Field arguments.
+	 * @return void
+	 */
+	public static function render_newebpay_default_payment_type_field(array $args): void {
+		$settings = \get_option('wp_donate_settings', []);
+		$default_payment_type = isset($settings['newebpay_default_payment_type']) ? $settings['newebpay_default_payment_type'] : '';
+		?>
+		<select 
+			id="<?php echo \esc_attr($args['label_for']); ?>" 
+			name="wp_donate_settings[newebpay_default_payment_type]"
+			class="regular-text"
+		>
+			<option value=""><?php echo \esc_html__('-- 不限制（顯示所有付款方式）--', 'wp_donate'); ?></option>
+			<option value="CREDIT" <?php selected($default_payment_type, 'CREDIT'); ?>><?php echo \esc_html__('信用卡 (CREDIT)', 'wp_donate'); ?></option>
+			<option value="VACC" <?php selected($default_payment_type, 'VACC'); ?>><?php echo \esc_html__('ATM轉帳 (VACC)', 'wp_donate'); ?></option>
+			<option value="CVS" <?php selected($default_payment_type, 'CVS'); ?>><?php echo \esc_html__('超商代碼繳費 (CVS)', 'wp_donate'); ?></option>
+			<option value="BARCODE" <?php selected($default_payment_type, 'BARCODE'); ?>><?php echo \esc_html__('超商條碼繳費 (BARCODE)', 'wp_donate'); ?></option>
+			<option value="WEBATM" <?php selected($default_payment_type, 'WEBATM'); ?>><?php echo \esc_html__('WebATM (WEBATM)', 'wp_donate'); ?></option>
+			<option value="LINEPAY" <?php selected($default_payment_type, 'LINEPAY'); ?>><?php echo \esc_html__('LINE Pay (LINEPAY)', 'wp_donate'); ?></option>
+			<option value="APPLEPAY" <?php selected($default_payment_type, 'APPLEPAY'); ?>><?php echo \esc_html__('Apple Pay (APPLEPAY)', 'wp_donate'); ?></option>
+			<option value="ANDROIDPAY" <?php selected($default_payment_type, 'ANDROIDPAY'); ?>><?php echo \esc_html__('Google Pay (ANDROIDPAY)', 'wp_donate'); ?></option>
+			<option value="SAMSUNGPAY" <?php selected($default_payment_type, 'SAMSUNGPAY'); ?>><?php echo \esc_html__('Samsung Pay (SAMSUNGPAY)', 'wp_donate'); ?></option>
+			<option value="TAIWANPAY" <?php selected($default_payment_type, 'TAIWANPAY'); ?>><?php echo \esc_html__('台灣 Pay (TAIWANPAY)', 'wp_donate'); ?></option>
+			<option value="ESUNWALLET" <?php selected($default_payment_type, 'ESUNWALLET'); ?>><?php echo \esc_html__('玉山 Wallet (ESUNWALLET)', 'wp_donate'); ?></option>
+			<option value="BITOPAY" <?php selected($default_payment_type, 'BITOPAY'); ?>><?php echo \esc_html__('BitoPay (BITOPAY)', 'wp_donate'); ?></option>
+			<option value="TWQR" <?php selected($default_payment_type, 'TWQR'); ?>><?php echo \esc_html__('TWQR (TWQR)', 'wp_donate'); ?></option>
+			<option value="EZPWECHAT" <?php selected($default_payment_type, 'EZPWECHAT'); ?>><?php echo \esc_html__('簡單付微信支付 (EZPWECHAT)', 'wp_donate'); ?></option>
+			<option value="EZPALIPAY" <?php selected($default_payment_type, 'EZPALIPAY'); ?>><?php echo \esc_html__('簡單付支付寶 (EZPALIPAY)', 'wp_donate'); ?></option>
+			<option value="FULA" <?php selected($default_payment_type, 'FULA'); ?>><?php echo \esc_html__('付啦 (FULA)', 'wp_donate'); ?></option>
+		</select>
+		<p class="description">
+			<?php echo \esc_html__('設定預設的付款方式。如果表單中沒有選擇付款方式，將使用此預設值。', 'wp_donate'); ?>
+			<br>
+			<strong><?php echo \esc_html__('注意：', 'wp_donate'); ?></strong>
+			<?php echo \esc_html__('根據藍新金流技術手冊，設定 PaymentType 參數後，支付頁面將只顯示指定的付款方式。', 'wp_donate'); ?>
+			<br>
+			<?php echo \esc_html__('如果選擇「不限制」，則藍新支付頁面會顯示所有可用的付款方式。', 'wp_donate'); ?>
 		</p>
 		<?php
 	}
@@ -795,6 +858,7 @@ final class Settings {
 			'donor_email'   => ['label' => \esc_html__('Email', 'wp_donate'), 'required' => true, 'types' => ['input_email']],
 			'amount'        => ['label' => \esc_html__('捐款金額', 'wp_donate'), 'required' => true, 'types' => ['input_number', 'payment_amount']],
 			'receipt_title' => ['label' => \esc_html__('收據抬頭', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_name']],
+			'payment_type' => ['label' => \esc_html__('付款方式', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select'], 'is_payment_type' => true],
 		];
 
 		// Extract available fields from schema for dropdown
@@ -824,12 +888,19 @@ final class Settings {
 							$current_mapping = $mapping && isset($mapping['mapping'][$internal_key]) ? $mapping['mapping'][$internal_key] : null;
 							$field_name = $current_mapping['field_name'] ?? '';
 							$container_class = $current_mapping['container_class'] ?? '';
+							$is_payment_type = isset($field_info['is_payment_type']) && $field_info['is_payment_type'];
 							?>
 							<tr>
 								<td>
 									<strong><?php echo \esc_html($field_info['label']); ?></strong>
 									<?php if ($field_info['required']) : ?>
 										<span class="required">*</span>
+									<?php endif; ?>
+									<?php if ($is_payment_type) : ?>
+										<br>
+										<small style="color: #666;">
+											<?php echo \esc_html__('注意：請在 Fluent Forms 中將選項的 Value 設定為藍新付款方式代碼（如：CREDIT, VACC, CVS 等）', 'wp_donate'); ?>
+										</small>
 									<?php endif; ?>
 								</td>
 								<td>
@@ -1010,10 +1081,11 @@ final class Settings {
 					type: 'POST',
 					beforeSend: function(xhr) {
 						xhr.setRequestHeader('X-WP-Nonce', nonce);
+						xhr.setRequestHeader('Content-Type', 'application/json');
 					},
-					data: {
+					data: JSON.stringify({
 						mapping: mapping
-					},
+					}),
 					dataType: 'json',
 					success: function(response) {
 						console.log('WP Donate: Save response:', response);
@@ -1090,11 +1162,35 @@ final class Settings {
 			// Get container class
 			$container_class = $field['attributes']['class'] ?? '';
 
+			// Extract options for radio/select fields
+			$options = [];
+			if (\in_array($type, ['radio', 'select'], true)) {
+				$options_raw = $field['options'] ?? $field['settings']['options'] ?? [];
+				if (\is_array($options_raw)) {
+					foreach ($options_raw as $key => $option) {
+						if (\is_array($option)) {
+							// Format: ['label' => 'Label', 'value' => 'value']
+							$options[] = [
+								'label' => $option['label'] ?? $option['text'] ?? $key,
+								'value' => $option['value'] ?? $key,
+							];
+						} else {
+							// Format: ['value' => 'Label'] or ['key' => 'Label']
+							$options[] = [
+								'label' => $option,
+								'value' => $key,
+							];
+						}
+					}
+				}
+			}
+
 			$extracted[] = [
 				'name'           => $name,
 				'label'          => $label,
 				'type'           => $type,
 				'container_class' => $container_class,
+				'options'        => $options,
 			];
 		}
 

@@ -58,18 +58,19 @@ final class Donation {
 		$time = \time();
 
 		// Get last donation number for today
+		// 注意：使用底線（_）而不是連字號（-），以符合藍新金流的 MerchantOrderNo 格式要求
 		global $wpdb;
 		$table = self::get_table_name();
 		$last_no = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT donation_no FROM {$table} WHERE donation_no LIKE %s ORDER BY id DESC LIMIT 1",
-				'DN' . $date . '-%'
+				'DN' . $date . '_%'
 			)
 		);
 
 		if ($last_no) {
-			// Extract sequence number
-			$parts = \explode('-', $last_no);
+			// Extract sequence number (支援舊格式的連字號和新格式的底線)
+			$parts = \preg_split('/[-_]/', $last_no);
 			$seq   = isset($parts[1]) ? (int) $parts[1] : 0;
 			$seq++;
 		} else {
@@ -78,7 +79,8 @@ final class Donation {
 
 		$seq_str = \str_pad((string) $seq, 6, '0', STR_PAD_LEFT);
 
-		return 'DN' . $date . '-' . $seq_str;
+		// 使用底線（_）而不是連字號（-），符合藍新金流 MerchantOrderNo 格式要求
+		return 'DN' . $date . '_' . $seq_str;
 	}
 
 	/**

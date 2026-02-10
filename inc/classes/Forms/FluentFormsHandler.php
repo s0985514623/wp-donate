@@ -217,6 +217,17 @@ final class FluentFormsHandler {
 			return;
 		}
 
+		// Get default payment type from settings (if form doesn't provide one)
+		$settings = \get_option('wp_donate_settings', []);
+		$default_payment_type = $settings['newebpay_default_payment_type'] ?? '';
+		
+		// Use payment type from form if available, otherwise use default
+		$payment_type = $extracted_data['payment_type'] ?? '';
+		if (empty($payment_type) && !empty($default_payment_type)) {
+			$payment_type = $default_payment_type;
+			\error_log('WP Donate: Using default payment type from settings: ' . $default_payment_type);
+		}
+
 		// Prepare payment data for NewebPay
 		$payment_data = [
 			'order_no'        => $donation->donation_no,
@@ -225,10 +236,18 @@ final class FluentFormsHandler {
 			'email'            => $donation->donor_email,
 			'customer_name'    => $donation->donor_name,
 			'phone'            => $extracted_data['donor_phone'] ?? '',
-			'payment_type'     => $extracted_data['payment_type'] ?? '',
+			'payment_type'     => $payment_type,
 			'installments'     => $extracted_data['installments'] ?? 0,
 			'client_back_url'  => self::get_success_page_url(),
 		];
+
+		// 記錄從 Fluent Forms 準備的支付數據
+		\error_log('WP Donate: ============================================');
+		\error_log('WP Donate: Fluent Forms 準備的支付數據（發送到藍新前）:');
+		\error_log('WP Donate: Form ID: ' . $form->id . ', Submission ID: ' . $insert_id);
+		\error_log('WP Donate: Donation ID: ' . $donation_id);
+		\error_log('WP Donate: Payment Data: ' . \wp_json_encode($payment_data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+		\error_log('WP Donate: ============================================');
 
 		// ============================================
 		// 【步驟 1】準備藍新支付請求（後端）
@@ -387,7 +406,23 @@ final class FluentFormsHandler {
 
 			if ($value !== null) {
 				// Process value based on field type
-				$extracted[$internal_key] = self::process_field_value($internal_key, $value, $field_config);
+				$processed_value = self::process_field_value($internal_key, $value, $field_config);
+				
+				// 如果是付款方式欄位，直接使用表單提交的值（應該已經是藍新付款方式代碼）
+				// 用戶需要在 Fluent Forms 中將選項的 Value 設定為藍新付款方式代碼（如：CREDIT, VACC, CVS 等）
+				if ($internal_key === 'payment_type') {
+					// 轉換為大寫並驗證
+					$processed_value = \strtoupper(\trim((string) $processed_value));
+					$valid_payment_types = ['CREDIT', 'VACC', 'CVS', 'BARCODE', 'WEBATM', 'LINEPAY', 'APPLEPAY', 'ANDROIDPAY', 'SAMSUNGPAY', 'TAIWANPAY', 'ESUNWALLET', 'BITOPAY', 'TWQR', 'EZPWECHAT', 'EZPALIPAY', 'FULA'];
+					if (!empty($processed_value) && !\in_array($processed_value, $valid_payment_types, true)) {
+						\error_log('WP Donate: Invalid payment type from form: ' . $processed_value . ', ignoring');
+						$processed_value = '';
+					} else if (!empty($processed_value)) {
+						\error_log('WP Donate: Payment type from form: ' . $processed_value);
+					}
+				}
+				
+				$extracted[$internal_key] = $processed_value;
 			}
 		}
 
