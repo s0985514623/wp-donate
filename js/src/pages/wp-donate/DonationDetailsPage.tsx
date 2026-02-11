@@ -12,6 +12,13 @@ type DonationRow = {
 	donation_date: string
 	status: string
 	tax_id?: string | null
+	id_number?: string | null
+	interaction_method?: string | null
+	need_receipt?: string | null
+	anonymous_credit?: string | null
+	mobile_phone?: string | null
+	upload_tax_bureau?: string | null
+	join_member?: string | null
 	payment?: {
 		trade_no?: string | null
 		payment_type?: string | null
@@ -46,9 +53,38 @@ const ALL_COLUMNS = [
 	'receipt_sent',
 	'receipt_no',
 	'tax_id',
+	'id_number',
+	'interaction_method',
+	'need_receipt',
+	'anonymous_credit',
+	'mobile_phone',
+	'upload_tax_bureau',
+	'join_member',
 ] as const
 
 type ColumnKey = (typeof ALL_COLUMNS)[number]
+
+/** 欄位中文對應 */
+const COLUMN_LABELS: Record<ColumnKey, string> = {
+	donation_no: '捐款編號',
+	donor_name: '捐款人姓名',
+	donor_email: 'Email',
+	amount: '捐款金額',
+	donation_date: '捐款日期',
+	status: '付款狀態',
+	trade_no: '藍新交易序號',
+	payment_type: '付款方式',
+	receipt_sent: '收據已寄送',
+	receipt_no: '收據編號',
+	tax_id: '收據抬頭',
+	id_number: '身分證字號/統一編號',
+	interaction_method: '互動方式',
+	need_receipt: '是否需要捐款收據',
+	anonymous_credit: '徵信匿名',
+	mobile_phone: '行動電話',
+	upload_tax_bureau: '是否上傳國稅局',
+	join_member: '是否加入會員',
+}
 
 export default function DonationDetailsPage() {
 	const [page, setPage] = useState(1)
@@ -148,8 +184,8 @@ export default function DonationDetailsPage() {
 			queryClient.invalidateQueries({ queryKey: ['wp-donate', 'donations'] })
 			window.alert('PDF 已生成')
 		},
-		onError: (error: any) => {
-			window.alert('PDF 生成失敗：' + (error?.response?.data?.message || error.message))
+		onError: (err: any) => {
+			window.alert('PDF 生成失敗：' + (err?.response?.data?.message || err.message))
 		},
 	})
 
@@ -164,24 +200,11 @@ export default function DonationDetailsPage() {
 			queryClient.invalidateQueries({ queryKey: ['wp-donate', 'donations'] })
 			window.alert('收據已發送')
 		},
-		onError: (error: any) => {
-			window.alert('發送失敗：' + (error?.response?.data?.message || error.message))
+		onError: (err: any) => {
+			window.alert('發送失敗：' + (err?.response?.data?.message || err.message))
 		},
 	})
 
-	const resendReceiptMutation = useMutation({
-		mutationFn: async (donationId: number) => {
-			const res = await axios.post(`/${KEBAB}/v1/donations/${donationId}/resend-receipt`)
-			return res.data
-		},
-		onSuccess: () => {
-			queryClient.invalidateQueries({ queryKey: ['wp-donate', 'donations'] })
-			window.alert('收據已重新發送')
-		},
-		onError: (error: any) => {
-			window.alert('發送失敗：' + (error?.response?.data?.message || error.message))
-		},
-	})
 
 	const handleGeneratePdf = (donationId: number) => {
 		if (window.confirm('確定要生成 PDF 收據嗎？')) {
@@ -195,11 +218,6 @@ export default function DonationDetailsPage() {
 		sendReceiptMutation.mutate({ donationId, email: email || undefined })
 	}
 
-	const handleResendReceipt = (donationId: number) => {
-		if (window.confirm('確定要重新發送收據嗎？')) {
-			resendReceiptMutation.mutate(donationId)
-		}
-	}
 
 	const batchEmail = async () => {
 		const subject = window.prompt('批次寄信主旨：') || ''
@@ -214,9 +232,14 @@ export default function DonationDetailsPage() {
 				message,
 			})
 			window.alert('已送出批次寄信請求')
-		} catch (error: any) {
-			window.alert('批次寄信失敗：' + (error?.response?.data?.message || error.message))
+		} catch (err: any) {
+			window.alert('批次寄信失敗：' + (err?.response?.data?.message || err.message))
 		}
+	}
+
+	const getErrorMessage = (err: unknown): string => {
+		if (err instanceof Error) return err.message
+		return String(err)
 	}
 
 	return (
@@ -338,7 +361,7 @@ export default function DonationDetailsPage() {
 							}}
 						/>
 					</label>
-					<div className="text-sm">
+					<div className="text-sm col-span-2 md:col-span-4">
 						<div className="text-xs text-gray-600 mb-1">匯出欄位</div>
 						<div className="flex flex-wrap gap-2">
 							{ALL_COLUMNS.map((col) => (
@@ -354,7 +377,7 @@ export default function DonationDetailsPage() {
 											)
 										}
 									/>
-									{col}
+									{COLUMN_LABELS[col]}
 								</label>
 							))}
 						</div>
@@ -363,16 +386,16 @@ export default function DonationDetailsPage() {
 			</div>
 
 			{isLoading && <div className="text-sm text-gray-600">載入中…</div>}
-			{error && (
+			{error != null && (
 				<div className="text-sm text-red-600">
-					載入失敗：{String((error as any)?.message || error)}
+					載入失敗：{getErrorMessage(error)}
 				</div>
 			)}
 
 			{data && (
 				<>
 					<div className="bg-white border rounded overflow-auto">
-						<table className="min-w-[1100px] w-full text-sm">
+						<table className="min-w-[2200px] w-full text-sm" style={{ whiteSpace: 'nowrap' }}>
 							<thead className="bg-gray-50">
 								<tr>
 									<th className="p-2 text-left">
@@ -393,6 +416,14 @@ export default function DonationDetailsPage() {
 									<th className="p-2 text-left">狀態</th>
 									<th className="p-2 text-left">交易序號</th>
 									<th className="p-2 text-left">付款方式</th>
+									<th className="p-2 text-left">收據抬頭</th>
+									<th className="p-2 text-left">身分證字號/統編</th>
+									<th className="p-2 text-left">互動方式</th>
+									<th className="p-2 text-left">需要收據</th>
+									<th className="p-2 text-left">徵信匿名</th>
+									<th className="p-2 text-left">行動電話</th>
+									<th className="p-2 text-left">上傳國稅局</th>
+									<th className="p-2 text-left">加入會員</th>
 									<th className="p-2 text-left">收據</th>
 									<th className="p-2 text-left">操作</th>
 								</tr>
@@ -439,6 +470,14 @@ export default function DonationDetailsPage() {
 											{d.payment?.trade_no || '-'}
 										</td>
 										<td className="p-2">{d.payment?.payment_type || '-'}</td>
+										<td className="p-2">{d.tax_id || '-'}</td>
+										<td className="p-2">{d.id_number || '-'}</td>
+										<td className="p-2">{d.interaction_method || '-'}</td>
+										<td className="p-2">{d.need_receipt || '-'}</td>
+										<td className="p-2">{d.anonymous_credit || '-'}</td>
+										<td className="p-2">{d.mobile_phone || '-'}</td>
+										<td className="p-2">{d.upload_tax_bureau || '-'}</td>
+										<td className="p-2">{d.join_member || '-'}</td>
 										<td className="p-2">
 											<div className="flex items-center gap-1">
 												<span
@@ -452,43 +491,42 @@ export default function DonationDetailsPage() {
 												>
 													{d.receipt?.sent_at ? '✔' : '✖'}
 												</span>
-												<span className="text-xs">
-													{d.receipt?.receipt_no || '-'}
-												</span>
+												{d.receipt?.receipt_no && d.receipt?.pdf_url ? (
+													<a
+														href={d.receipt.pdf_url}
+														target="_blank"
+														rel="noopener noreferrer"
+														className="text-xs text-blue-600 hover:text-blue-800 underline"
+														title="點擊新分頁查看收據 PDF"
+													>
+														{d.receipt.receipt_no}
+													</a>
+												) : (
+													<span className="text-xs">
+														{d.receipt?.receipt_no || '-'}
+													</span>
+												)}
 											</div>
 										</td>
 										<td className="p-2">
-											<div className="flex gap-1">
-												{!d.receipt?.pdf_url && (
-													<button
-														type="button"
-														className="text-xs border rounded px-2 py-1 bg-white hover:bg-gray-50"
-														onClick={() => handleGeneratePdf(d.id)}
-														disabled={generatePdfMutation.isPending}
-													>
-														生成 PDF
-													</button>
-												)}
-												{d.receipt?.pdf_url && (
-													<>
-														<button
-															type="button"
-															className="text-xs border rounded px-2 py-1 bg-white hover:bg-gray-50"
-															onClick={() => handleSendReceipt(d.id, d.donor_email)}
-															disabled={sendReceiptMutation.isPending}
-														>
-															發送
-														</button>
-														<button
-															type="button"
-															className="text-xs border rounded px-2 py-1 bg-white hover:bg-gray-50"
-															onClick={() => handleResendReceipt(d.id)}
-															disabled={resendReceiptMutation.isPending}
-														>
-															重新發送
-														</button>
-													</>
-												)}
+											<div className="flex gap-1 flex-nowrap">
+												<button
+													type="button"
+													className="text-xs border rounded px-2 py-1 bg-white hover:bg-gray-50"
+													onClick={() => handleSendReceipt(d.id, d.donor_email)}
+													disabled={sendReceiptMutation.isLoading || !d.receipt?.pdf_url}
+													title={!d.receipt?.pdf_url ? '請先生成 PDF' : ''}
+												>
+													發送
+												</button>
+												<button
+													type="button"
+													className="text-xs border rounded px-2 py-1 bg-white hover:bg-gray-50"
+													onClick={() => handleGeneratePdf(d.id)}
+													disabled={generatePdfMutation.isLoading}
+												>
+													{d.receipt?.pdf_url ? '重新生成' : '生成 PDF'}
+												</button>
 											</div>
 										</td>
 									</tr>
@@ -525,4 +563,3 @@ export default function DonationDetailsPage() {
 		</div>
 	)
 }
-

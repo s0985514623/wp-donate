@@ -20,7 +20,7 @@ final class Entry {
 	 * Constructor
 	 */
 	public function __construct() {
-		\add_action( 'wp_footer', [ __CLASS__, 'render_app' ] );
+		// \add_action( 'wp_footer', [ __CLASS__, 'render_app' ] );
 	}
 
 	/**

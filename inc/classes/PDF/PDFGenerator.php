@@ -72,16 +72,41 @@ final class PDFGenerator {
 			return false;
 		}
 
-		// Generate receipt number
-		$receipt_no = self::generate_receipt_no($donation_id);
+		// Check if receipt already exists for this donation
+		global $wpdb;
+		$receipts_table = $wpdb->prefix . 'donation_receipts';
+		$existing_receipt = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$receipts_table} WHERE donation_id = %d ORDER BY id DESC LIMIT 1",
+				$donation_id
+			)
+		);
 
-		// Prepare PDF data
+		// Use existing receipt number or generate new one
+		$receipt_no = $existing_receipt ? $existing_receipt->receipt_no : self::generate_receipt_no($donation_id);
+
+		// Get payment info for payment method
+		$payments_table = $wpdb->prefix . 'donation_payments';
+		$payment = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM {$payments_table} WHERE donation_id = %d ORDER BY id DESC LIMIT 1",
+				$donation_id
+			)
+		);
+
+		// 格式化付款日期（年/月/日）
+		$donation_date_ts = \strtotime($donation->donation_date);
+		$donation_date_str = $donation_date_ts ? \date('Y/m/d', $donation_date_ts) : '';
+
+		// Prepare PDF data (field keys match frontend PDF template field definitions)
 		$pdf_data = [
-			'donor_name'    => $donation->donor_name,
-			'amount'        => $donation->amount,
-			'date'          => \date('Y/m/d', \strtotime($donation->donation_date)),
-			'email'         => $donation->donor_email,
-			'receipt_title' => $donation->tax_id ?? '', // 收據抬頭存儲在 tax_id 欄位
+			'donor_name'       => $donation->donor_name,
+			'id_number'        => $donation->id_number ?? '', // 身分證字號/統一編號
+			'donation_purpose' => $donation->purpose ?? '', // 捐款用途
+			'payment_method'   => $payment->payment_type ?? '', // 捐款方式
+			'amount'           => \number_format((float) $donation->amount), // 捐款金額
+			'donation_no'      => $receipt_no, // 收據編號（RC 開頭）
+			'donation_date'    => $donation_date_str, // 付款日期
 		];
 
 		// Generate PDF file
@@ -92,7 +117,7 @@ final class PDFGenerator {
 		}
 
 		// Save receipt record
-		$receipt_id = self::save_receipt_record($donation_id, $template->id, $receipt_no, $pdf_path);
+		$receipt_id = self::save_receipt_record($donation_id, (int) $template->id, $receipt_no, $pdf_path);
 
 		if ($receipt_id === false) {
 			// Delete generated PDF if receipt record failed
@@ -137,10 +162,29 @@ final class PDFGenerator {
 	 * @return string Receipt number.
 	 */
 	private static function generate_receipt_no(int $donation_id): string {
-		$date = \date('Ymd');
-		$seq  = \str_pad((string) $donation_id, 6, '0', STR_PAD_LEFT);
+		global $wpdb;
 
-		return 'RC' . $date . '-' . $seq;
+		$table = $wpdb->prefix . 'donation_receipts';
+		$today = \date('Ymd');
+		$prefix = 'RC' . $today . '_';
+
+		// 查詢今天已有的最大流水號
+		$last_no = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT receipt_no FROM {$table} WHERE receipt_no LIKE %s ORDER BY receipt_no DESC LIMIT 1",
+				$prefix . '%'
+			)
+		);
+
+		if ($last_no) {
+			// 取出最後的序號部分並 +1
+			$last_seq = (int) \substr($last_no, \strlen($prefix));
+			$seq = $last_seq + 1;
+		} else {
+			$seq = 1;
+		}
+
+		return $prefix . \str_pad((string) $seq, 6, '0', STR_PAD_LEFT);
 	}
 
 	/**
@@ -207,14 +251,23 @@ final class PDFGenerator {
 	 * @return bool Success or failure.
 	 */
 	private static function fill_pdf_template(string $template_path, string $output_path, array $mapping, array $data): bool {
-		// Check if FPDI is available
-		if (!\class_exists('\setasign\Fpdi\Fpdi')) {
-			\error_log('WP Donate: FPDI library not available. Please install via composer: composer require setasign/fpdi');
+		// Check if TCPDF + FPDI are available
+		if (!\class_exists('\setasign\Fpdi\Tcpdf\Fpdi')) {
+			\error_log('WP Donate: FPDI/TCPDF library not available. Please install via composer: composer require setasign/fpdi tecnickcom/tcpdf');
 			return false;
 		}
 
 		try {
-			$pdf = new \setasign\Fpdi\Fpdi();
+			// Use TCPDF-based FPDI for CJK (Chinese) font support
+			// 'pt' (points) as unit to match frontend pdfjs-dist coordinate system
+			$pdf = new \setasign\Fpdi\Tcpdf\Fpdi('P', 'pt');
+
+			// Disable header/footer for clean template overlay
+			$pdf->setPrintHeader(false);
+			$pdf->setPrintFooter(false);
+
+			// Set auto page break off
+			$pdf->SetAutoPageBreak(false, 0);
 
 			// Import template page
 			$page_count = $pdf->setSourceFile($template_path);
@@ -238,26 +291,28 @@ final class PDFGenerator {
 
 					$value = (string) $data[$field_key];
 
-					// Skip if value is empty and field is optional
-					if (empty($value) && $field_key === 'receipt_title') {
+					// Skip if value is empty for optional fields
+					if (empty($value) && \in_array($field_key, ['id_number', 'donation_purpose', 'payment_method', 'donation_date'], true)) {
 						continue;
 					}
 
 					$x = (float) ($field_config['x'] ?? 0);
 					$y = (float) ($field_config['y'] ?? 0);
-					$size = (float) ($field_config['size'] ?? 12);
-					$font = $field_config['font'] ?? 'NotoSansTC';
+					$font_size = (float) ($field_config['size'] ?? 12);
 
-					// Set font
-					$pdf->SetFont($font, '', $size);
+					// Use TCPDF built-in CJK font for Chinese character support
+					$pdf->SetFont('cid0cs', '', $font_size);
 
-					// Write text
+					// Set text color to black
+					$pdf->SetTextColor(0, 0, 0);
+
+					// Write text at specified position
 					$pdf->SetXY($x, $y);
-					$pdf->Write(0, $value);
+					$pdf->Cell(0, 0, $value, 0, 0, 'L');
 				}
 			}
 
-			$pdf->Output('F', $output_path);
+			$pdf->Output($output_path, 'F');
 
 			return true;
 		} catch (\Exception $e) {
@@ -314,19 +369,49 @@ final class PDFGenerator {
 
 		// Calculate PDF hash
 		$pdf_hash = \file_exists($pdf_path) ? \hash_file('sha256', $pdf_path) : null;
+		$pdf_url  = self::get_pdf_url($pdf_path);
 
-		$insert_data = [
-			'donation_id'  => $donation_id,
-			'receipt_no'   => $receipt_no,
-			'template_id'  => $template_id,
-			'pdf_url'      => self::get_pdf_url($pdf_path),
-			'pdf_hash'     => $pdf_hash,
-			'status'       => 'generated',
-			'generated_at' => $now,
-			'created_at'   => $now,
-		];
+		// Check if receipt already exists for this donation
+		$existing = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE donation_id = %d ORDER BY id DESC LIMIT 1",
+				$donation_id
+			)
+		);
 
-		$result = $wpdb->insert($table, $insert_data);
+		if ($existing) {
+			// Update existing record
+			$result = $wpdb->update(
+				$table,
+				[
+					'template_id'  => $template_id,
+					'pdf_url'      => $pdf_url,
+					'pdf_hash'     => $pdf_hash,
+					'status'       => 'generated',
+					'generated_at' => $now,
+				],
+				['id' => $existing->id],
+				['%d', '%s', '%s', '%s', '%s'],
+				['%d']
+			);
+
+			return $result !== false ? (int) $existing->id : false;
+		}
+
+		// Insert new record
+		$result = $wpdb->insert(
+			$table,
+			[
+				'donation_id'  => $donation_id,
+				'receipt_no'   => $receipt_no,
+				'template_id'  => $template_id,
+				'pdf_url'      => $pdf_url,
+				'pdf_hash'     => $pdf_hash,
+				'status'       => 'generated',
+				'generated_at' => $now,
+				'created_at'   => $now,
+			]
+		);
 
 		if ($result === false) {
 			return false;

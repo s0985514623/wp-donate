@@ -350,12 +350,6 @@ final class ThankYouPage {
 			<meta name="viewport" content="width=device-width, initial-scale=1">
 			<title><?php echo $is_success ? \esc_html__('付款成功', 'wp_donate') : \esc_html__('付款失敗', 'wp_donate'); ?></title>
 			<style>
-				body {
-					font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-					background: #f5f5f5;
-					margin: 0;
-					padding: 20px;
-				}
 				.container {
 					max-width: 800px;
 					margin: 0 auto;
@@ -492,38 +486,6 @@ final class ThankYouPage {
 									<a href="<?php echo \esc_url($receipt->pdf_url); ?>" target="_blank"><?php echo \esc_html__('下載 PDF', 'wp_donate'); ?></a>
 								</span>
 							</div>
-						<?php endif; ?>
-					</div>
-				<?php endif; ?>
-
-				<?php if ($decrypted_data) : ?>
-					<div class="newebpay-params">
-						<h3><?php echo \esc_html__('藍新金流返回參數（解密後）', 'wp_donate'); ?></h3>
-						<?php foreach ($decrypted_data as $key => $value) : ?>
-							<div class="param-item">
-								<strong><?php echo \esc_html($key); ?>:</strong> <?php echo \esc_html(\is_array($value) ? \wp_json_encode($value) : (string) $value); ?>
-							</div>
-						<?php endforeach; ?>
-					</div>
-				<?php endif; ?>
-
-				<?php if (!empty($newebpay_params['TradeInfo']) || !empty($newebpay_params['TradeSha'])) : ?>
-					<div class="newebpay-params">
-						<h3><?php echo \esc_html__('藍新金流原始參數', 'wp_donate'); ?></h3>
-						<?php if (!empty($newebpay_params['Status'])) : ?>
-							<div class="param-item"><strong>Status:</strong> <?php echo \esc_html($newebpay_params['Status']); ?></div>
-						<?php endif; ?>
-						<?php if (!empty($newebpay_params['MerchantID'])) : ?>
-							<div class="param-item"><strong>MerchantID:</strong> <?php echo \esc_html($newebpay_params['MerchantID']); ?></div>
-						<?php endif; ?>
-						<?php if (!empty($newebpay_params['Version'])) : ?>
-							<div class="param-item"><strong>Version:</strong> <?php echo \esc_html($newebpay_params['Version']); ?></div>
-						<?php endif; ?>
-						<?php if (!empty($newebpay_params['TradeInfo'])) : ?>
-							<div class="param-item"><strong>TradeInfo:</strong> <?php echo \esc_html(\substr($newebpay_params['TradeInfo'], 0, 100)); ?>...</div>
-						<?php endif; ?>
-						<?php if (!empty($newebpay_params['TradeSha'])) : ?>
-							<div class="param-item"><strong>TradeSha:</strong> <?php echo \esc_html(\substr($newebpay_params['TradeSha'], 0, 100)); ?>...</div>
 						<?php endif; ?>
 					</div>
 				<?php endif; ?>

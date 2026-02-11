@@ -36,6 +36,66 @@ final class FluentFormsHandler {
 		
 		// Modify form submission response to include payment redirect - use priority 20 to run after payment is stored
 		\add_filter('fluentform/submission_confirmation', [__CLASS__, 'modify_submission_response'], 20, 5);
+		\add_filter('fluentform_submission_confirmation', [__CLASS__, 'modify_submission_response'], 20, 5);
+
+		// REST API endpoint to retrieve payment redirect data by entry ID
+		\add_action('rest_api_init', [__CLASS__, 'register_rest_routes']);
+	}
+
+	/**
+	 * Register REST routes for payment redirect
+	 */
+	public static function register_rest_routes(): void {
+		\register_rest_route(
+			'wp-donate/v1',
+			'/payment-redirect/(?P<entry_id>\d+)',
+			[
+				'methods'             => 'GET',
+				'callback'            => [__CLASS__, 'get_payment_redirect'],
+				'permission_callback' => '__return_true', // 允許前端訪問
+				'args'                => [
+					'entry_id' => [
+						'required'          => true,
+						'validate_callback' => function ($param) {
+							return \is_numeric($param);
+						},
+					],
+				],
+			]
+		);
+	}
+
+	/**
+	 * REST endpoint: Get payment redirect data by entry ID
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @return \WP_REST_Response
+	 */
+	public static function get_payment_redirect(\WP_REST_Request $request): \WP_REST_Response {
+		$entry_id = (int) $request->get_param('entry_id');
+
+		// Try to get from transient first (most reliable)
+		$payment_request = \get_transient('wp_donate_payment_' . $entry_id);
+
+		if (empty($payment_request) || !\is_array($payment_request)) {
+			// Fallback: try to get from Fluent Forms submission meta
+			if (class_exists('\FluentForm\App\Helpers\Helper')) {
+				$payment_request = \FluentForm\App\Helpers\Helper::getSubmissionMeta($entry_id, '_wp_donate_payment_request', null);
+			}
+		}
+
+		if (empty($payment_request) || !\is_array($payment_request)) {
+			return new \WP_REST_Response([
+				'success' => false,
+				'message' => 'No payment data found for this entry',
+			], 200);
+		}
+
+		return new \WP_REST_Response([
+			'success'      => true,
+			'redirect'     => true,
+			'payment_data' => $payment_request,
+		], 200);
 	}
 
 	/**
@@ -130,12 +190,30 @@ final class FluentFormsHandler {
 	 * @param object $form Form object.
 	 * @return void
 	 */
+	/**
+	 * Track processed submission IDs to prevent duplicate processing
+	 * (because we hook into both fluentform/submission_inserted and fluentform_submission_inserted)
+	 *
+	 * @var array<int, bool>
+	 */
+	private static array $processed_submissions = [];
+
 	public static function handle_form_submission(int $insert_id, array $form_data, object $form): void {
+		\error_log('WP Donate: [handle_form_submission] CALLED - Form ID: ' . $form->id . ', Submission ID: ' . $insert_id);
+
+		// Prevent duplicate processing (both hooks fire for the same submission)
+		if (isset(self::$processed_submissions[$insert_id])) {
+			\error_log('WP Donate: [handle_form_submission] Submission ' . $insert_id . ' already processed, skipping');
+			return;
+		}
+		self::$processed_submissions[$insert_id] = true;
+
 		// Get settings
 		$settings = \get_option('wp_donate_settings', []);
 		$form_ids = isset($settings['form_id']) ? $settings['form_id'] : '';
 
 		if (empty($form_ids)) {
+			\error_log('WP Donate: [handle_form_submission] No form IDs configured in settings, skipping');
 			return;
 		}
 
@@ -144,6 +222,7 @@ final class FluentFormsHandler {
 		$form_id_list = \array_filter($form_id_list);
 
 		if (!\in_array((string) $form->id, $form_id_list, true)) {
+			\error_log('WP Donate: [handle_form_submission] Form ID ' . $form->id . ' not in configured list: ' . $form_ids . ', skipping');
 			return;
 		}
 
@@ -179,17 +258,25 @@ final class FluentFormsHandler {
 
 		// Create donation record
 		$donation_data = [
-			'form_id'      => $form->id,
-			'entry_id'     => $insert_id,
-			'donor_name'   => \is_array($extracted_data['donor_name']) ? \implode(' ', $extracted_data['donor_name']) : (string) $extracted_data['donor_name'],
-			'donor_email'  => \is_array($extracted_data['donor_email']) ? $extracted_data['donor_email'][0] : (string) $extracted_data['donor_email'],
-			'tax_id'       => isset($extracted_data['receipt_title']) && !empty($extracted_data['receipt_title']) ? (\is_array($extracted_data['receipt_title']) ? \implode('', $extracted_data['receipt_title']) : (string) $extracted_data['receipt_title']) : null, // 收據抬頭存儲在 tax_id 欄位
-			'amount'       => (int) $extracted_data['amount'],
-			'status'       => Donation::STATUS_PENDING,
-			'donation_date' => \current_time('mysql'), // 初始日期，付款成功後會更新為付款日期
-			'ip'           => self::get_client_ip(),
-			'user_agent'   => $_SERVER['HTTP_USER_AGENT'] ?? '',
-			'user_id'      => \get_current_user_id() ?: null,
+			'form_id'            => $form->id,
+			'entry_id'           => $insert_id,
+			'donor_name'         => \is_array($extracted_data['donor_name']) ? \implode(' ', $extracted_data['donor_name']) : (string) $extracted_data['donor_name'],
+			'donor_email'        => \is_array($extracted_data['donor_email']) ? $extracted_data['donor_email'][0] : (string) $extracted_data['donor_email'],
+			'tax_id'             => isset($extracted_data['receipt_title']) && !empty($extracted_data['receipt_title']) ? (\is_array($extracted_data['receipt_title']) ? \implode('', $extracted_data['receipt_title']) : (string) $extracted_data['receipt_title']) : null, // 收據抬頭存儲在 tax_id 欄位
+			'amount'             => (int) $extracted_data['amount'],
+			'status'             => Donation::STATUS_PENDING,
+			'donation_date'      => \current_time('mysql'), // 初始日期，付款成功後會更新為付款日期
+			'ip'                 => self::get_client_ip(),
+			'user_agent'         => $_SERVER['HTTP_USER_AGENT'] ?? '',
+			'user_id'            => \get_current_user_id() ?: null,
+			'interaction_method' => isset($extracted_data['interaction_method']) ? (string) $extracted_data['interaction_method'] : null,
+			'need_receipt'       => isset($extracted_data['need_receipt']) ? (string) $extracted_data['need_receipt'] : null,
+			'anonymous_credit'   => isset($extracted_data['anonymous_credit']) ? (string) $extracted_data['anonymous_credit'] : null,
+			'mobile_phone'       => isset($extracted_data['mobile_phone']) ? (string) $extracted_data['mobile_phone'] : null,
+			'upload_tax_bureau'  => isset($extracted_data['upload_tax_bureau']) ? (string) $extracted_data['upload_tax_bureau'] : null,
+			'join_member'        => isset($extracted_data['join_member']) ? (string) $extracted_data['join_member'] : null,
+			'id_number'          => isset($extracted_data['id_number']) ? (string) $extracted_data['id_number'] : null,
+			'purpose'            => isset($extracted_data['donation_purpose']) ? (string) $extracted_data['donation_purpose'] : null,
 		];
 
 		\error_log('WP Donate: Extracted data: ' . \wp_json_encode($extracted_data));
@@ -270,6 +357,12 @@ final class FluentFormsHandler {
 
 		// Store payment request and donation ID
 		\error_log('WP Donate: Storing payment request for submission ' . $insert_id);
+
+		// 1) Store in WordPress transient (最可靠，前端可透過 REST API 取得)
+		\set_transient('wp_donate_payment_' . $insert_id, $payment_request, 30 * MINUTE_IN_SECONDS);
+		\error_log('WP Donate: Payment request stored in transient: wp_donate_payment_' . $insert_id);
+
+		// 2) Also store in Fluent Forms submission meta (for backward compatibility)
 		if (class_exists('\FluentForm\App\Helpers\Helper')) {
 			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_donation_id', $donation_id, $form->id);
 			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_payment_request', $payment_request, $form->id);
@@ -334,22 +427,28 @@ final class FluentFormsHandler {
 
 		\error_log('WP Donate: Form ID matches, getting payment request for submission ' . $insert_id);
 
-		// Get payment request from submission meta
-		$payment_request = null;
-		if (class_exists('\FluentForm\App\Helpers\Helper')) {
-			$payment_request = \FluentForm\App\Helpers\Helper::getSubmissionMeta($insert_id, '_wp_donate_payment_request', null);
-			\error_log('WP Donate: Payment request from Helper: ' . ($payment_request ? 'found' : 'not found'));
+		// Try transient first (most reliable)
+		$payment_request = \get_transient('wp_donate_payment_' . $insert_id);
+		if (!empty($payment_request) && \is_array($payment_request)) {
+			\error_log('WP Donate: Payment request from transient: found');
 		} else {
-			if (function_exists('wpFluent')) {
-				$meta = wpFluent()->table('fluentform_submission_meta')
-					->where('response_id', $insert_id)
-					->where('meta_key', '_wp_donate_payment_request')
-					->first();
-				if ($meta && isset($meta->value)) {
-					$payment_request = \maybe_unserialize($meta->value);
-					\error_log('WP Donate: Payment request from wpFluent: ' . ($payment_request ? 'found' : 'not found'));
-				} else {
-					\error_log('WP Donate: Payment request meta not found in database');
+			// Fallback: Get from Fluent Forms submission meta
+			$payment_request = null;
+			if (class_exists('\FluentForm\App\Helpers\Helper')) {
+				$payment_request = \FluentForm\App\Helpers\Helper::getSubmissionMeta($insert_id, '_wp_donate_payment_request', null);
+				\error_log('WP Donate: Payment request from Helper: ' . ($payment_request ? 'found' : 'not found'));
+			} else {
+				if (function_exists('wpFluent')) {
+					$meta = wpFluent()->table('fluentform_submission_meta')
+						->where('response_id', $insert_id)
+						->where('meta_key', '_wp_donate_payment_request')
+						->first();
+					if ($meta && isset($meta->value)) {
+						$payment_request = \maybe_unserialize($meta->value);
+						\error_log('WP Donate: Payment request from wpFluent: ' . ($payment_request ? 'found' : 'not found'));
+					} else {
+						\error_log('WP Donate: Payment request meta not found in database');
+					}
 				}
 			}
 		}

@@ -27,7 +27,7 @@ final class Migration {
 	/**
 	 * Current database version
 	 */
-	const DB_VERSION = '1.0.0';
+	const DB_VERSION = '1.3.0';
 
 	/**
 	 * Constructor
@@ -46,8 +46,113 @@ final class Migration {
 
 		if (\version_compare($current_version, self::DB_VERSION, '<')) {
 			self::create_tables();
+
+			// Upgrade from 1.0.0 to 1.1.0: add new columns to donations table
+			if (\version_compare($current_version, '1.1.0', '<') && \version_compare($current_version, '0.0.0', '>')) {
+				self::upgrade_to_1_1_0();
+			}
+
+			// Upgrade from 1.1.0 to 1.2.0: add id_number column
+			if (\version_compare($current_version, '1.2.0', '<') && \version_compare($current_version, '0.0.0', '>')) {
+				self::upgrade_to_1_2_0();
+			}
+
+			// Upgrade from 1.2.0 to 1.3.0: enlarge VARCHAR columns for form values
+			if (\version_compare($current_version, '1.3.0', '<') && \version_compare($current_version, '0.0.0', '>')) {
+				self::upgrade_to_1_3_0();
+			}
+
 			\update_option(self::DB_VERSION_OPTION, self::DB_VERSION);
 		}
+	}
+
+	/**
+	 * Upgrade to version 1.1.0 - add new donation fields
+	 *
+	 * @return void
+	 */
+	private static function upgrade_to_1_1_0(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$new_columns = [
+			'interaction_method' => 'VARCHAR(100) NULL',
+			'need_receipt'       => 'VARCHAR(191) NULL',
+			'anonymous_credit'   => 'VARCHAR(255) NULL',
+			'mobile_phone'       => 'VARCHAR(20) NULL',
+			'upload_tax_bureau'  => 'VARCHAR(50) NULL',
+			'join_member'        => 'VARCHAR(50) NULL',
+		];
+
+		foreach ($new_columns as $column_name => $column_def) {
+			$column_exists = $wpdb->get_results(
+				$wpdb->prepare(
+					"SHOW COLUMNS FROM {$table} LIKE %s",
+					$column_name
+				)
+			);
+
+			if (empty($column_exists)) {
+				$wpdb->query("ALTER TABLE {$table} ADD COLUMN {$column_name} {$column_def}");
+			}
+		}
+	}
+
+	/**
+	 * Upgrade to version 1.2.0 - add id_number column
+	 *
+	 * @return void
+	 */
+	private static function upgrade_to_1_2_0(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$column_exists = $wpdb->get_results(
+			$wpdb->prepare(
+				"SHOW COLUMNS FROM {$table} LIKE %s",
+				'id_number'
+			)
+		);
+
+		if (empty($column_exists)) {
+			$wpdb->query("ALTER TABLE {$table} ADD COLUMN id_number VARCHAR(20) NULL AFTER join_member");
+		}
+	}
+
+	/**
+	 * Upgrade to version 1.3.0 - enlarge VARCHAR columns for form field values
+	 *
+	 * @return void
+	 */
+	private static function upgrade_to_1_3_0(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$alter_columns = [
+			'tax_id'           => 'VARCHAR(191) NULL',
+			'need_receipt'     => 'VARCHAR(191) NULL',
+			'anonymous_credit' => 'VARCHAR(255) NULL',
+			'upload_tax_bureau' => 'VARCHAR(50) NULL',
+			'join_member'      => 'VARCHAR(50) NULL',
+		];
+
+		foreach ($alter_columns as $column_name => $column_def) {
+			$column_exists = $wpdb->get_results(
+				$wpdb->prepare(
+					"SHOW COLUMNS FROM {$table} LIKE %s",
+					$column_name
+				)
+			);
+
+			if (!empty($column_exists)) {
+				$wpdb->query("ALTER TABLE {$table} MODIFY COLUMN {$column_name} {$column_def}");
+			}
+		}
+
+		\error_log('WP Donate: Database upgraded to 1.3.0 - enlarged VARCHAR columns');
 	}
 
 	/**
@@ -73,7 +178,7 @@ final class Migration {
 			entry_id BIGINT UNSIGNED NULL,
 			donor_name VARCHAR(100) NOT NULL,
 			donor_email VARCHAR(191) NOT NULL,
-			tax_id VARCHAR(8) NULL,
+			tax_id VARCHAR(191) NULL,
 			amount INT UNSIGNED NOT NULL,
 			currency CHAR(3) NOT NULL DEFAULT 'TWD',
 			donation_date DATETIME NOT NULL,
@@ -83,6 +188,13 @@ final class Migration {
 			user_id BIGINT UNSIGNED NULL,
 			ip VARBINARY(16) NULL,
 			user_agent VARCHAR(255) NULL,
+			interaction_method VARCHAR(100) NULL,
+			need_receipt VARCHAR(191) NULL,
+			anonymous_credit VARCHAR(255) NULL,
+			mobile_phone VARCHAR(20) NULL,
+			upload_tax_bureau VARCHAR(50) NULL,
+			join_member VARCHAR(50) NULL,
+			id_number VARCHAR(20) NULL,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL,
 			PRIMARY KEY (id),

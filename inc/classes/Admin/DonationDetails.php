@@ -327,16 +327,23 @@ final class DonationDetails {
 		);
 
 		$enriched = [
-			'id'            => $donation->id,
-			'donation_no'   => $donation->donation_no,
-			'donor_name'    => $donation->donor_name,
-			'donor_email'   => $donation->donor_email,
-			'amount'        => $donation->amount,
-			'donation_date' => $donation->donation_date,
-			'status'        => $donation->status,
-			'tax_id'       => $donation->tax_id,
-			'payment'      => null,
-			'receipt'      => null,
+			'id'                 => $donation->id,
+			'donation_no'        => $donation->donation_no,
+			'donor_name'         => $donation->donor_name,
+			'donor_email'        => $donation->donor_email,
+			'amount'             => $donation->amount,
+			'donation_date'      => $donation->donation_date,
+			'status'             => $donation->status,
+			'tax_id'             => $donation->tax_id,
+			'interaction_method' => $donation->interaction_method ?? null,
+			'need_receipt'       => $donation->need_receipt ?? null,
+			'anonymous_credit'   => $donation->anonymous_credit ?? null,
+			'mobile_phone'       => $donation->mobile_phone ?? null,
+			'upload_tax_bureau'  => $donation->upload_tax_bureau ?? null,
+			'join_member'        => $donation->join_member ?? null,
+			'id_number'          => $donation->id_number ?? null,
+			'payment'            => null,
+			'receipt'            => null,
 		];
 
 		if ($payment) {
@@ -420,17 +427,24 @@ final class DonationDetails {
 
 		// Column headers mapping
 		$headers_map = [
-			'donation_no'   => '內部捐款編號',
-			'donor_name'    => '捐款人姓名',
-			'donor_email'   => 'Email',
-			'amount'        => '捐款金額',
-			'donation_date' => '捐款日期',
-			'status'        => '付款狀態',
-			'trade_no'      => '藍新交易序號',
-			'payment_type'  => '付款方式',
-			'receipt_sent'  => '收據已寄送',
-			'receipt_no'    => '收據編號',
-			'tax_id'        => '統編',
+			'donation_no'        => '捐款編號',
+			'donor_name'         => '捐款人姓名',
+			'donor_email'        => 'Email',
+			'amount'             => '捐款金額',
+			'donation_date'      => '捐款日期',
+			'status'             => '付款狀態',
+			'trade_no'           => '藍新交易序號',
+			'payment_type'       => '付款方式',
+			'receipt_sent'       => '收據已寄送',
+			'receipt_no'         => '收據編號',
+			'tax_id'             => '收據抬頭',
+			'id_number'          => '身分證字號/統一編號',
+			'interaction_method' => '互動方式',
+			'need_receipt'       => '是否需要捐款收據',
+			'anonymous_credit'   => '徵信匿名',
+			'mobile_phone'       => '行動電話',
+			'upload_tax_bureau'  => '是否上傳國稅局',
+			'join_member'        => '是否加入會員',
 		];
 
 		// Write headers
@@ -487,6 +501,27 @@ final class DonationDetails {
 						break;
 					case 'tax_id':
 						$value = $enriched['tax_id'] ?? '';
+						break;
+					case 'id_number':
+						$value = $enriched['id_number'] ?? '';
+						break;
+					case 'interaction_method':
+						$value = $enriched['interaction_method'] ?? '';
+						break;
+					case 'need_receipt':
+						$value = $enriched['need_receipt'] ?? '';
+						break;
+					case 'anonymous_credit':
+						$value = $enriched['anonymous_credit'] ?? '';
+						break;
+					case 'mobile_phone':
+						$value = $enriched['mobile_phone'] ?? '';
+						break;
+					case 'upload_tax_bureau':
+						$value = $enriched['upload_tax_bureau'] ?? '';
+						break;
+					case 'join_member':
+						$value = $enriched['join_member'] ?? '';
 						break;
 				}
 				$row[] = $value;
@@ -684,7 +719,7 @@ final class DonationDetails {
 		$pdf_path = \str_replace(\wp_upload_dir()['baseurl'], \wp_upload_dir()['basedir'], $receipt->pdf_url);
 
 		// Send email
-		$result = \J7\WpReactPlugin\Email\EmailSender::send_receipt_email($donation_id, $receipt->id, $pdf_path);
+		$result = \J7\WpReactPlugin\Email\EmailSender::send_receipt_email($donation_id, (int) $receipt->id, $pdf_path);
 
 		if (!$result) {
 			return new \WP_Error('send_failed', \esc_html__('郵件發送失敗', 'wp_donate'), ['status' => 500]);
@@ -732,7 +767,7 @@ final class DonationDetails {
 		$pdf_path = \str_replace(\wp_upload_dir()['baseurl'], \wp_upload_dir()['basedir'], $receipt->pdf_url);
 
 		// Send email
-		$result = \J7\WpReactPlugin\Email\EmailSender::send_receipt_email($donation_id, $receipt->id, $pdf_path);
+		$result = \J7\WpReactPlugin\Email\EmailSender::send_receipt_email($donation_id, (int) $receipt->id, $pdf_path);
 
 		if (!$result) {
 			return new \WP_Error('send_failed', \esc_html__('郵件發送失敗', 'wp_donate'), ['status' => 500]);

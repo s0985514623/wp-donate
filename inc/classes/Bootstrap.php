@@ -271,12 +271,18 @@ final class Bootstrap {
 	 * @return void
 	 */
 	public static function add_payment_redirect_script(): void {
+		$api_url = \untrailingslashit(\esc_url_raw(\rest_url()));
+		$nonce   = \wp_create_nonce('wp_rest');
 		?>
 <script>
 (function() {
 	'use strict';
 	
 	console.log('WP Donate: Payment redirect script loaded');
+	
+	var WP_DONATE_API = <?php echo \wp_json_encode($api_url); ?>;
+	var WP_DONATE_NONCE = <?php echo \wp_json_encode($nonce); ?>;
+	var _wpDonateRedirecting = false;
 	
 	// Wait for jQuery to be available
 	if (typeof jQuery === 'undefined') {
@@ -286,244 +292,145 @@ final class Bootstrap {
 
 	jQuery(document).ready(function($) {
 		console.log('WP Donate: jQuery ready, setting up payment redirect handlers');
+
 		// ============================================
 		// 【步驟 2】實際發送藍新交易 API（前端）
 		// ============================================
-		// 此函數會：
-		// 1. 創建一個隱藏的 HTML 表單
-		// 2. 將支付數據（MerchantID, TradeInfo, TradeSha, Version）填入表單
-		// 3. 設置表單的 action 為藍新的 API URL（https://ccore.newebpay.com/MPG/mpg_gateway）
-		// 4. 自動提交表單，將用戶重定向到藍新支付頁面
-		// 注意：這是實際發送到藍新的步驟，用戶會被重定向到藍新支付頁面
-		// ============================================
 		function submitPaymentForm(paymentData) {
+			if (_wpDonateRedirecting) return;
 			if (!paymentData || !paymentData.api_url) {
 				console.error('WP Donate: Invalid payment data', paymentData);
 				return;
 			}
+			_wpDonateRedirecting = true;
 
-			// Create and submit payment form
 			var form = $('<form>', {
 				'method': 'POST',
-				'action': paymentData.api_url, // 藍新 API URL
+				'action': paymentData.api_url,
 				'target': '_self',
 				'style': 'display: none;'
 			});
 
-			// Add payment fields (藍新要求的參數)
-			form.append($('<input>', {
-				'type': 'hidden',
-				'name': 'MerchantID',
-				'value': paymentData.merchant_id || ''
-			}));
+			form.append($('<input>', { 'type': 'hidden', 'name': 'MerchantID', 'value': paymentData.merchant_id || '' }));
+			form.append($('<input>', { 'type': 'hidden', 'name': 'TradeInfo', 'value': paymentData.trade_info || '' }));
+			form.append($('<input>', { 'type': 'hidden', 'name': 'TradeSha', 'value': paymentData.trade_sha || '' }));
+			form.append($('<input>', { 'type': 'hidden', 'name': 'Version', 'value': paymentData.version || '2.0' }));
 
-			form.append($('<input>', {
-				'type': 'hidden',
-				'name': 'TradeInfo', // 加密的交易資訊
-				'value': paymentData.trade_info || ''
-			}));
-
-			form.append($('<input>', {
-				'type': 'hidden',
-				'name': 'TradeSha', // SHA256 簽名
-				'value': paymentData.trade_sha || ''
-			}));
-
-			form.append($('<input>', {
-				'type': 'hidden',
-				'name': 'Version',
-				'value': paymentData.version || '2.0'
-			}));
-
-			// Append form to body and submit
-			// ⚠️ 這裡是實際發送 API 的關鍵步驟
 			$('body').append(form);
 			console.log('WP Donate: Submitting payment form to:', paymentData.api_url);
-			form.submit(); // 提交表單，重定向到藍新支付頁面
+			form.submit();
 		}
 
-		// Intercept Fluent Forms submission success event
-		$(document).on('fluentform_submission_success', function(event, response, form) {
-			console.log('WP Donate: Fluent Forms submission success event triggered', response);
-			console.log('WP Donate: Response structure:', JSON.stringify(response, null, 2));
+		// ============================================
+		// 透過 REST API 取得支付資料（最可靠的方式）
+		// ============================================
+		function fetchPaymentDataAndRedirect(insertId) {
+			if (_wpDonateRedirecting) return;
+			console.log('WP Donate: Fetching payment data via REST API for entry:', insertId);
 			
-			// Check response structure: response.result.wp_donate_payment
-			if (response && response.result && response.result.wp_donate_payment) {
-				var paymentInfo = response.result.wp_donate_payment;
-				console.log('WP Donate: Found payment info in response.result.wp_donate_payment', paymentInfo);
-				if (paymentInfo.redirect && paymentInfo.payment_data) {
-					submitPaymentForm(paymentInfo.payment_data);
-					return;
+			$.ajax({
+				url: WP_DONATE_API + '/wp-donate/v1/payment-redirect/' + insertId,
+				method: 'GET',
+				headers: { 'X-WP-Nonce': WP_DONATE_NONCE },
+				dataType: 'json',
+				success: function(data) {
+					console.log('WP Donate: REST API response:', data);
+					if (data && data.success && data.redirect && data.payment_data) {
+						console.log('WP Donate: Got payment data from REST API, redirecting...');
+						submitPaymentForm(data.payment_data);
+					} else {
+						console.log('WP Donate: No payment data from REST API (might not be a donation form)');
+					}
+				},
+				error: function(xhr, status, error) {
+					console.error('WP Donate: REST API error:', status, error);
 				}
-			}
+			});
+		}
 
-			// Also check direct response.wp_donate_payment (fallback)
-			if (response && response.wp_donate_payment) {
-				var paymentInfo = response.wp_donate_payment;
-				console.log('WP Donate: Found payment info in response.wp_donate_payment', paymentInfo);
-				if (paymentInfo.redirect && paymentInfo.payment_data) {
-					submitPaymentForm(paymentInfo.payment_data);
-					return;
-				}
-			}
-
-			console.log('WP Donate: No payment info found in response');
-		});
-
-		// Intercept AJAX success response (for Fluent Forms AJAX submissions)
-		// Fluent Forms uses admin-ajax.php with action=fluentform_submit
+		// ============================================
+		// 方式 1: 攔截 Fluent Forms AJAX 回應，取得 insert_id 後呼叫 REST API
+		// ============================================
 		$(document).ajaxSuccess(function(event, xhr, settings) {
-			// Check if this is a Fluent Forms submission
-			// Fluent Forms uses admin-ajax.php with action parameter
+			if (_wpDonateRedirecting) return;
+			
 			var isFluentForm = false;
 			if (settings.url) {
-				// Check URL contains fluentform
-				if (settings.url.indexOf('fluentform') !== -1) {
-					isFluentForm = true;
-				}
-				// Check if it's admin-ajax.php with fluentform action
-				if (settings.url.indexOf('admin-ajax.php') !== -1) {
-					// Check data for fluentform action
-					if (settings.data && (settings.data.indexOf('fluentform') !== -1 || settings.data.indexOf('action=fluentform') !== -1)) {
-						isFluentForm = true;
-					}
+				if (settings.url.indexOf('fluentform') !== -1) isFluentForm = true;
+				if (settings.url.indexOf('admin-ajax.php') !== -1 && settings.data) {
+					if (typeof settings.data === 'string' && settings.data.indexOf('fluentform') !== -1) isFluentForm = true;
 				}
 			}
 			
-			// Also check by response structure
 			try {
 				var response = xhr.responseJSON || {};
 				if (response.data && response.data.insert_id && response.data.result) {
 					isFluentForm = true;
 				}
-			} catch (e) {
-				// Ignore
-			}
+			} catch (e) {}
 			
-			if (!isFluentForm) {
-				return;
-			}
+			if (!isFluentForm) return;
 
-			console.log('WP Donate: Fluent Forms AJAX success intercepted', settings.url);
+			console.log('WP Donate: Fluent Forms AJAX success intercepted');
 
 			try {
 				var response = xhr.responseJSON || {};
-				console.log('WP Donate: AJAX response structure:', JSON.stringify(response, null, 2));
+				var insertId = response.data ? response.data.insert_id : null;
 				
-				// Helper function to check and submit payment
-				function checkAndSubmitPayment(paymentInfo, location) {
-					if (paymentInfo && paymentInfo.redirect && paymentInfo.payment_data) {
-						console.log('WP Donate: Found payment info in ' + location, paymentInfo);
-						console.log('WP Donate: Redirecting to payment...');
-						setTimeout(function() {
-							submitPaymentForm(paymentInfo.payment_data);
-						}, 100);
-						return true;
-					}
-					return false;
+				if (!insertId) {
+					console.log('WP Donate: No insert_id in response');
+					return;
 				}
 				
-				// Check response structure: data.result.wp_donate_payment (most likely structure)
+				// 先檢查回應中是否已有支付資料（fluentform/submission_confirmation filter 注入的）
+				var paymentInfo = null;
 				if (response.data && response.data.result && response.data.result.wp_donate_payment) {
-					if (checkAndSubmitPayment(response.data.result.wp_donate_payment, 'data.result.wp_donate_payment')) {
-						return;
-					}
-				}
-
-				// Also check data.wp_donate_payment (fallback)
-				if (response.data && response.data.wp_donate_payment) {
-					if (checkAndSubmitPayment(response.data.wp_donate_payment, 'data.wp_donate_payment')) {
-						return;
-					}
-				}
-
-				// Check if result is directly in response (another fallback)
-				if (response.result && response.result.wp_donate_payment) {
-					if (checkAndSubmitPayment(response.result.wp_donate_payment, 'result.wp_donate_payment')) {
-						return;
-					}
-				}
-
-				// Check if wp_donate_payment is directly in response.data
-				if (response.data && response.data.wp_donate_payment) {
-					if (checkAndSubmitPayment(response.data.wp_donate_payment, 'data.wp_donate_payment (direct)')) {
-						return;
-					}
-				}
-
-				// Deep search for wp_donate_payment in response
-				function findPaymentInfo(obj, path) {
-					if (!obj || typeof obj !== 'object') {
-						return null;
-					}
-					
-					if (obj.wp_donate_payment) {
-						return { info: obj.wp_donate_payment, path: path };
-					}
-					
-					for (var key in obj) {
-						if (obj.hasOwnProperty(key)) {
-							var result = findPaymentInfo(obj[key], path ? path + '.' + key : key);
-							if (result) {
-								return result;
-							}
-						}
-					}
-					
-					return null;
+					paymentInfo = response.data.result.wp_donate_payment;
+				} else if (response.data && response.data.wp_donate_payment) {
+					paymentInfo = response.data.wp_donate_payment;
 				}
 				
-				var found = findPaymentInfo(response, '');
-				if (found) {
-					console.log('WP Donate: Found payment info via deep search at: ' + found.path);
-					if (checkAndSubmitPayment(found.info, found.path)) {
-						return;
-					}
+				if (paymentInfo && paymentInfo.redirect && paymentInfo.payment_data) {
+					console.log('WP Donate: Found payment info directly in response');
+					submitPaymentForm(paymentInfo.payment_data);
+					return;
 				}
 
-				console.log('WP Donate: No payment info found in AJAX response');
-				console.log('WP Donate: Available keys in response:', Object.keys(response));
-				if (response.data) {
-					console.log('WP Donate: Available keys in response.data:', Object.keys(response.data));
-					if (response.data.result) {
-						console.log('WP Donate: Available keys in response.data.result:', Object.keys(response.data.result));
-					}
-				}
+				// 回應中沒有支付資料，改用 REST API 取得
+				console.log('WP Donate: No payment info in response, fetching via REST API with insert_id:', insertId);
+				fetchPaymentDataAndRedirect(insertId);
+				
 			} catch (e) {
-				console.error('WP Donate: Error parsing AJAX response', e);
+				console.error('WP Donate: Error processing AJAX response', e);
 			}
 		});
-		
-		// Also try to intercept before Fluent Forms processes the response
-		// Override jQuery's ajaxSuccess globally but check for Fluent Forms
-		var originalAjax = $.ajax;
-		if (originalAjax) {
-			$.ajax = function(options) {
-				var originalSuccess = options.success;
-				options.success = function(data, textStatus, xhr) {
-					// Call original success handler first
-					if (originalSuccess) {
-						originalSuccess.call(this, data, textStatus, xhr);
-					}
-					
-					// Check if this is a Fluent Forms response
-					if (data && data.data && data.data.insert_id && data.data.result) {
-						console.log('WP Donate: Intercepted Fluent Forms response via $.ajax override');
-						if (data.data.result.wp_donate_payment) {
-							var paymentInfo = data.data.result.wp_donate_payment;
-							if (paymentInfo.redirect && paymentInfo.payment_data) {
-								console.log('WP Donate: Redirecting to payment via $.ajax override...');
-								setTimeout(function() {
-									submitPaymentForm(paymentInfo.payment_data);
-								}, 200);
-							}
-						}
-					}
-				};
+
+		// ============================================
+		// 方式 2: 攔截 fluentform_submission_success 事件作為備用
+		// ============================================
+		$(document).on('fluentform_submission_success', function(event, data) {
+			if (_wpDonateRedirecting) return;
+			
+			console.log('WP Donate: fluentform_submission_success event triggered');
+			
+			try {
+				var response = (data && data.response) ? data.response : data;
+				var insertId = null;
 				
-				return originalAjax.call(this, options);
-			};
-		}
+				if (response && response.data && response.data.insert_id) {
+					insertId = response.data.insert_id;
+				} else if (response && response.insert_id) {
+					insertId = response.insert_id;
+				}
+				
+				if (insertId) {
+					console.log('WP Donate: Got insert_id from event:', insertId);
+					fetchPaymentDataAndRedirect(insertId);
+				}
+			} catch (e) {
+				console.error('WP Donate: Error in submission success handler', e);
+			}
+		});
 	});
 })();
 </script>

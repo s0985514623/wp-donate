@@ -218,11 +218,13 @@ final class PDFTemplate {
 
 		// Default empty mapping
 		$default_mapping = [
-			'donor_name'    => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
-			'amount'        => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
-			'date'          => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
-			'email'         => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
-			'receipt_title' => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'donor_name'       => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'id_number'        => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'donation_purpose' => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'payment_method'   => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'amount'           => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'donation_no'      => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
+			'donation_date'    => ['page' => 1, 'x' => 0, 'y' => 0, 'size' => 12, 'font' => 'NotoSansTC'],
 		];
 
 		$result = $wpdb->insert(
@@ -285,7 +287,7 @@ final class PDFTemplate {
 
 		// Validate mapping structure
 		$validated_mapping = [];
-		$allowed_fields = ['donor_name', 'amount', 'date', 'email', 'receipt_title'];
+		$allowed_fields = ['donor_name', 'id_number', 'donation_purpose', 'payment_method', 'amount', 'donation_no', 'donation_date'];
 
 		foreach ($mapping as $field_key => $field_config) {
 			if (!\in_array($field_key, $allowed_fields, true)) {

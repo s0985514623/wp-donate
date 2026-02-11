@@ -20,6 +20,10 @@ if (!defined('ABSPATH')) {
 ?>
 <div class="wp-donate-thank-you-page">
 	<style>
+		body{
+			padding:0!important;
+		}
+
 		.wp-donate-thank-you-page {
 			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 			margin: 20px 0;

@@ -108,24 +108,31 @@ final class Donation {
 
 		// Prepare data
 		$insert_data = [
-			'donation_no'   => \sanitize_text_field($data['donation_no']),
-			'site_id'        => $data['site_id'] ?? 1,
-			'form_id'        => (int) ($data['form_id'] ?? 0),
-			'entry_id'       => isset($data['entry_id']) ? (int) $data['entry_id'] : null,
-			'donor_name'     => \sanitize_text_field($data['donor_name'] ?? ''),
-			'donor_email'    => \sanitize_email($data['donor_email'] ?? ''),
-			'tax_id'         => isset($data['tax_id']) ? \sanitize_text_field($data['tax_id']) : null,
-			'amount'         => (int) ($data['amount'] ?? 0),
-			'currency'       => \sanitize_text_field($data['currency'] ?? 'TWD'),
-			'donation_date'  => $data['donation_date'] ?? $now,
-			'status'         => $status,
-			'purpose'        => isset($data['purpose']) ? \sanitize_text_field($data['purpose']) : null,
-			'note'           => isset($data['note']) ? \sanitize_textarea_field($data['note']) : null,
-			'user_id'        => isset($data['user_id']) ? (int) $data['user_id'] : null,
-			'ip'             => isset($data['ip']) && !empty($data['ip']) ? \inet_pton((string) $data['ip']) : null,
-			'user_agent'     => isset($data['user_agent']) ? \sanitize_text_field($data['user_agent']) : null,
-			'created_at'     => $data['created_at'] ?? $now,
-			'updated_at'     => $now,
+			'donation_no'        => \sanitize_text_field($data['donation_no']),
+			'site_id'            => $data['site_id'] ?? 1,
+			'form_id'            => (int) ($data['form_id'] ?? 0),
+			'entry_id'           => isset($data['entry_id']) ? (int) $data['entry_id'] : null,
+			'donor_name'         => \sanitize_text_field($data['donor_name'] ?? ''),
+			'donor_email'        => \sanitize_email($data['donor_email'] ?? ''),
+			'tax_id'             => isset($data['tax_id']) ? \sanitize_text_field($data['tax_id']) : null,
+			'amount'             => (int) ($data['amount'] ?? 0),
+			'currency'           => \sanitize_text_field($data['currency'] ?? 'TWD'),
+			'donation_date'      => $data['donation_date'] ?? $now,
+			'status'             => $status,
+			'purpose'            => isset($data['purpose']) ? \sanitize_text_field($data['purpose']) : null,
+			'note'               => isset($data['note']) ? \sanitize_textarea_field($data['note']) : null,
+			'user_id'            => isset($data['user_id']) ? (int) $data['user_id'] : null,
+			'ip'                 => isset($data['ip']) && !empty($data['ip']) ? \inet_pton((string) $data['ip']) : null,
+			'user_agent'         => isset($data['user_agent']) ? \sanitize_text_field($data['user_agent']) : null,
+			'interaction_method' => isset($data['interaction_method']) ? \sanitize_text_field($data['interaction_method']) : null,
+			'need_receipt'       => isset($data['need_receipt']) ? \sanitize_text_field($data['need_receipt']) : null,
+			'anonymous_credit'   => isset($data['anonymous_credit']) ? \sanitize_text_field($data['anonymous_credit']) : null,
+			'mobile_phone'       => isset($data['mobile_phone']) ? \sanitize_text_field($data['mobile_phone']) : null,
+			'upload_tax_bureau'  => isset($data['upload_tax_bureau']) ? \sanitize_text_field($data['upload_tax_bureau']) : null,
+			'join_member'        => isset($data['join_member']) ? \sanitize_text_field($data['join_member']) : null,
+			'id_number'          => isset($data['id_number']) ? \sanitize_text_field($data['id_number']) : null,
+			'created_at'         => $data['created_at'] ?? $now,
+			'updated_at'         => $now,
 		];
 
 		// Validate required fields
@@ -261,6 +268,34 @@ final class Donation {
 
 		if (isset($data['note'])) {
 			$update_data['note'] = \sanitize_textarea_field($data['note']);
+		}
+
+		if (isset($data['interaction_method'])) {
+			$update_data['interaction_method'] = \sanitize_text_field($data['interaction_method']);
+		}
+
+		if (isset($data['need_receipt'])) {
+			$update_data['need_receipt'] = \sanitize_text_field($data['need_receipt']);
+		}
+
+		if (isset($data['anonymous_credit'])) {
+			$update_data['anonymous_credit'] = \sanitize_text_field($data['anonymous_credit']);
+		}
+
+		if (isset($data['mobile_phone'])) {
+			$update_data['mobile_phone'] = \sanitize_text_field($data['mobile_phone']);
+		}
+
+		if (isset($data['upload_tax_bureau'])) {
+			$update_data['upload_tax_bureau'] = \sanitize_text_field($data['upload_tax_bureau']);
+		}
+
+		if (isset($data['join_member'])) {
+			$update_data['join_member'] = \sanitize_text_field($data['join_member']);
+		}
+
+		if (isset($data['id_number'])) {
+			$update_data['id_number'] = \sanitize_text_field($data['id_number']);
 		}
 
 		// Always update updated_at

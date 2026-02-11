@@ -854,11 +854,19 @@ final class Settings {
 
 		// Define required fields
 		$required_fields = [
-			'donor_name'    => ['label' => \esc_html__('捐款人姓名', 'wp_donate'), 'required' => true, 'types' => ['input_text', 'input_name']],
-			'donor_email'   => ['label' => \esc_html__('Email', 'wp_donate'), 'required' => true, 'types' => ['input_email']],
-			'amount'        => ['label' => \esc_html__('捐款金額', 'wp_donate'), 'required' => true, 'types' => ['input_number', 'payment_amount']],
-			'receipt_title' => ['label' => \esc_html__('收據抬頭', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_name']],
-			'payment_type' => ['label' => \esc_html__('付款方式', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select'], 'is_payment_type' => true],
+			'donor_name'        => ['label' => \esc_html__('捐款人姓名', 'wp_donate'), 'required' => true, 'types' => ['input_text', 'input_name']],
+			'donor_email'       => ['label' => \esc_html__('Email', 'wp_donate'), 'required' => true, 'types' => ['input_email']],
+			'amount'            => ['label' => \esc_html__('捐款金額', 'wp_donate'), 'required' => true, 'types' => ['input_number', 'payment_amount']],
+			'receipt_title'     => ['label' => \esc_html__('收據抬頭', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_name']],
+			'id_number'         => ['label' => \esc_html__('身分證字號/統一編號', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_mask']],
+			'donation_purpose'  => ['label' => \esc_html__('捐款用途', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
+			'payment_type'      => ['label' => \esc_html__('付款方式', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select'], 'is_payment_type' => true],
+			'interaction_method' => ['label' => \esc_html__('互動方式', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
+			'need_receipt'      => ['label' => \esc_html__('是否需要捐款收據', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'anonymous_credit'  => ['label' => \esc_html__('徵信匿名', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'mobile_phone'      => ['label' => \esc_html__('行動電話', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'phone', 'input_mask']],
+			'upload_tax_bureau' => ['label' => \esc_html__('是否上傳國稅局', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'join_member'       => ['label' => \esc_html__('是否加入會員', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 		];
 
 		// Extract available fields from schema for dropdown
