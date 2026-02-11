@@ -24,7 +24,6 @@
 		"i18n:commit": "pnpm i18n && git add . && git commit --amend --no-edit"
 	},
 	"dependencies": {
-		"@release-it/bumper": "^7.0.5",
 		"@tanstack/react-query": "4.36.1",
 		"axios": "^1.13.2",
 		"pdfjs-dist": "^5.4.624",
@@ -34,6 +33,7 @@
 	"devDependencies": {
 		"@ant-design/cssinjs": "^1.19.1",
 		"@kucrut/vite-for-wp": "^0.12.0",
+		"@release-it/bumper": "^6.0.1",
 		"@rollup/plugin-alias": "^5.1.0",
 		"@soderlind/wp-project-version-sync": "^2.0.2",
 		"@tanstack/react-query-devtools": "^5.28.10",
@@ -49,7 +49,7 @@
 		"archiver": "^7.0.1",
 		"autoprefixer": "^10.4.22",
 		"change-case-all": "^2.1.0",
-		"env-cmd": "^11.0.0",
+		"env-cmd": "^10.1.0",
 		"eslint": "^8.57.0",
 		"eslint-config-airbnb": "^19.0.4",
 		"eslint-config-prettier": "^9.1.0",
@@ -66,7 +66,7 @@
 		"prettier-eslint": "^16.3.0",
 		"prettier-eslint-cli": "^8.0.1",
 		"prettier-plugin-multiline-arrays": "^3.0.4",
-		"release-it": "^19.0.3",
+		"release-it": "^17.11.0",
 		"release-it-pnpm": "^4.6.6",
 		"replace-in-file": "^7.1.0",
 		"sass": "^1.72.0",
