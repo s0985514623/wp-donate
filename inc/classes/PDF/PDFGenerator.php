@@ -371,52 +371,49 @@ final class PDFGenerator {
 		$pdf_hash = \file_exists($pdf_path) ? \hash_file('sha256', $pdf_path) : null;
 		$pdf_url  = self::get_pdf_url($pdf_path);
 
-		// Check if receipt already exists for this donation
-		$existing = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id FROM {$table} WHERE donation_id = %d ORDER BY id DESC LIMIT 1",
-				$donation_id
-			)
+		// Use INSERT ... ON DUPLICATE KEY UPDATE to handle race conditions
+		// The table has unique keys on both donation_id (if exists) and receipt_no
+		$sql = $wpdb->prepare(
+			"INSERT INTO {$table} (donation_id, receipt_no, template_id, pdf_url, pdf_hash, status, generated_at, created_at)
+			 VALUES (%d, %s, %d, %s, %s, %s, %s, %s)
+			 ON DUPLICATE KEY UPDATE
+			   template_id = VALUES(template_id),
+			   pdf_url = VALUES(pdf_url),
+			   pdf_hash = VALUES(pdf_hash),
+			   status = VALUES(status),
+			   generated_at = VALUES(generated_at)",
+			$donation_id,
+			$receipt_no,
+			$template_id,
+			$pdf_url,
+			$pdf_hash,
+			'generated',
+			$now,
+			$now
 		);
 
-		if ($existing) {
-			// Update existing record
-			$result = $wpdb->update(
-				$table,
-				[
-					'template_id'  => $template_id,
-					'pdf_url'      => $pdf_url,
-					'pdf_hash'     => $pdf_hash,
-					'status'       => 'generated',
-					'generated_at' => $now,
-				],
-				['id' => $existing->id],
-				['%d', '%s', '%s', '%s', '%s'],
-				['%d']
-			);
-
-			return $result !== false ? (int) $existing->id : false;
-		}
-
-		// Insert new record
-		$result = $wpdb->insert(
-			$table,
-			[
-				'donation_id'  => $donation_id,
-				'receipt_no'   => $receipt_no,
-				'template_id'  => $template_id,
-				'pdf_url'      => $pdf_url,
-				'pdf_hash'     => $pdf_hash,
-				'status'       => 'generated',
-				'generated_at' => $now,
-				'created_at'   => $now,
-			]
-		);
+		$result = $wpdb->query($sql);
 
 		if ($result === false) {
+			\error_log('WP Donate: Failed to save receipt record. Error: ' . $wpdb->last_error);
 			return false;
 		}
 
-		return (int) $wpdb->insert_id;
+		// Get the receipt ID (either newly inserted or existing)
+		if ($wpdb->insert_id > 0) {
+			return (int) $wpdb->insert_id;
+		}
+
+		// If ON DUPLICATE KEY UPDATE was triggered, insert_id might be 0
+		// Fetch the existing record ID
+		$existing_id = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT id FROM {$table} WHERE donation_id = %d AND receipt_no = %s LIMIT 1",
+				$donation_id,
+				$receipt_no
+			)
+		);
+
+		return $existing_id ? (int) $existing_id : false;
 	}
 }

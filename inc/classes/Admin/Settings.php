@@ -867,6 +867,13 @@ final class Settings {
 			'mobile_phone'      => ['label' => \esc_html__('行動電話', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'phone', 'input_mask']],
 			'upload_tax_bureau' => ['label' => \esc_html__('是否上傳國稅局', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 			'join_member'       => ['label' => \esc_html__('是否加入會員', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'password'          => ['label' => \esc_html__('會員密碼', 'wp_donate'), 'required' => false, 'types' => ['input_password', 'input_text']],
+			'gender'            => ['label' => \esc_html__('性別', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'birthday'          => ['label' => \esc_html__('生日', 'wp_donate'), 'required' => false, 'types' => ['input_date', 'input_text']],
+			'contact_address'   => ['label' => \esc_html__('聯絡地址', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'address']],
+			'occupation'        => ['label' => \esc_html__('職業', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
+			'marital_status'    => ['label' => \esc_html__('婚姻狀態', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'identity'          => ['label' => \esc_html__('身分', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
 		];
 
 		// Extract available fields from schema for dropdown

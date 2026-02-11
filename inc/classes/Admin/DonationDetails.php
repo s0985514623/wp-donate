@@ -342,6 +342,12 @@ final class DonationDetails {
 			'upload_tax_bureau'  => $donation->upload_tax_bureau ?? null,
 			'join_member'        => $donation->join_member ?? null,
 			'id_number'          => $donation->id_number ?? null,
+			'gender'             => $donation->gender ?? null,
+			'birthday'           => $donation->birthday ?? null,
+			'contact_address'    => $donation->contact_address ?? null,
+			'occupation'         => $donation->occupation ?? null,
+			'marital_status'     => $donation->marital_status ?? null,
+			'identity'           => $donation->identity ?? null,
 			'payment'            => null,
 			'receipt'            => null,
 		];
@@ -445,6 +451,12 @@ final class DonationDetails {
 			'mobile_phone'       => '行動電話',
 			'upload_tax_bureau'  => '是否上傳國稅局',
 			'join_member'        => '是否加入會員',
+			'gender'             => '性別',
+			'birthday'           => '生日',
+			'contact_address'    => '聯絡地址',
+			'occupation'         => '職業',
+			'marital_status'     => '婚姻狀態',
+			'identity'           => '身分',
 		];
 
 		// Write headers
@@ -522,6 +534,24 @@ final class DonationDetails {
 						break;
 					case 'join_member':
 						$value = $enriched['join_member'] ?? '';
+						break;
+					case 'gender':
+						$value = $enriched['gender'] ?? '';
+						break;
+					case 'birthday':
+						$value = $enriched['birthday'] ?? '';
+						break;
+					case 'contact_address':
+						$value = $enriched['contact_address'] ?? '';
+						break;
+					case 'occupation':
+						$value = $enriched['occupation'] ?? '';
+						break;
+					case 'marital_status':
+						$value = $enriched['marital_status'] ?? '';
+						break;
+					case 'identity':
+						$value = $enriched['identity'] ?? '';
 						break;
 				}
 				$row[] = $value;

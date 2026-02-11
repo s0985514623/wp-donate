@@ -35,6 +35,9 @@ final class EmailSender {
 		// Hook into new donation
 		\add_action('wp_donate_payment_success', [__CLASS__, 'send_admin_notification'], 30, 3);
 
+		// Hook into payment success: auto generate PDF receipt & send if need_receipt is positive
+		\add_action('wp_donate_payment_success', [__CLASS__, 'auto_generate_and_send_receipt'], 40, 3);
+
 		// Hook into receipt generation
 		\add_action('wp_donate_receipt_generated', [__CLASS__, 'send_receipt_email'], 10, 3);
 	}
@@ -174,6 +177,90 @@ final class EmailSender {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Auto generate PDF receipt and send it if donor requested receipt
+	 *
+	 * Triggered on payment success. Checks if `need_receipt` is a positive value,
+	 * and if so, generates the PDF receipt via PDFGenerator.
+	 * PDFGenerator::generate_receipt() will fire `wp_donate_receipt_generated`
+	 * which in turn triggers `send_receipt_email()`.
+	 *
+	 * @param int                  $donation_id Donation ID.
+	 * @param int                  $payment_id Payment ID.
+	 * @param array<string, mixed> $payment_data Payment data.
+	 * @return void
+	 */
+	public static function auto_generate_and_send_receipt(int $donation_id, int $payment_id, array $payment_data): void {
+		$donation = Donation::get($donation_id);
+
+		if (!$donation) {
+			\error_log('WP Donate: auto_generate_and_send_receipt - Donation not found: ' . $donation_id);
+			return;
+		}
+
+		// Check if donor needs receipt (需要捐款收據)
+		$need_receipt = $donation->need_receipt ?? '';
+
+		if (empty($need_receipt) || !self::is_positive_value($need_receipt)) {
+			\error_log('WP Donate: auto_generate_and_send_receipt - Donor does not need receipt (need_receipt="' . $need_receipt . '"), skipping. Donation ID: ' . $donation_id);
+			return;
+		}
+
+		\error_log('WP Donate: auto_generate_and_send_receipt - Donor requested receipt. Generating PDF for donation ID: ' . $donation_id);
+
+		// Generate PDF receipt
+		// This will also fire wp_donate_receipt_generated action which triggers send_receipt_email()
+		$result = \J7\WpReactPlugin\PDF\PDFGenerator::generate_receipt($donation_id);
+
+		if ($result === false) {
+			\error_log('WP Donate: auto_generate_and_send_receipt - PDF generation failed for donation ID: ' . $donation_id);
+
+			// Mark as generation failed in receipt record
+			global $wpdb;
+			$receipts_table = $wpdb->prefix . 'donation_receipts';
+			$existing = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT id FROM {$receipts_table} WHERE donation_id = %d ORDER BY id DESC LIMIT 1",
+					$donation_id
+				)
+			);
+			if ($existing) {
+				$wpdb->update(
+					$receipts_table,
+					['status' => 'generation_failed', 'updated_at' => \current_time('mysql')],
+					['id' => $existing->id]
+				);
+			}
+
+			// Notify admin about the failure
+			\do_action('wp_donate_receipt_generation_failed', $donation_id);
+		} else {
+			\error_log('WP Donate: auto_generate_and_send_receipt - PDF generated and receipt email triggered for donation ID: ' . $donation_id);
+		}
+	}
+
+	/**
+	 * Check if a value is a positive/affirmative value
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	private static function is_positive_value($value): bool {
+		if (empty($value)) {
+			return false;
+		}
+
+		$value = \strtolower(\trim((string) $value));
+
+		// Common positive values (Chinese and English)
+		$positive_values = [
+			'yes', 'y', '1', 'true', 'on',
+			'是', '要', '需要', '同意', '確認', '願意',
+		];
+
+		return \in_array($value, $positive_values, true);
 	}
 
 	/**

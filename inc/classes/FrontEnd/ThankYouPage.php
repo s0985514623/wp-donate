@@ -225,6 +225,9 @@ final class ThankYouPage {
 			$payment_id = PaymentModel::update_or_create($payment_data);
 
 			if ($payment_id) {
+				// 記錄付款前的狀態，用於判斷是否需要觸發 action
+				$was_already_paid = ($donation->status === Donation::STATUS_PAID);
+
 				// 更新捐款狀態
 				Donation::update((int) $donation->id, [
 					'status'        => Donation::STATUS_PAID,
@@ -232,6 +235,14 @@ final class ThankYouPage {
 				]);
 
 				\error_log('WP Donate: Thank you page - Payment processed successfully. Payment ID: ' . $payment_id);
+
+				// 如果之前尚未付款成功（避免 NotifyURL 已處理過的情況重複觸發）
+				if (!$was_already_paid) {
+					\do_action('wp_donate_payment_success', (int) $donation->id, $payment_id, $decrypted_data);
+					\error_log('WP Donate: Thank you page - Triggered wp_donate_payment_success action');
+				} else {
+					\error_log('WP Donate: Thank you page - Donation was already paid, skipping wp_donate_payment_success action');
+				}
 
 				// 取得更新後的支付記錄
 				global $wpdb;

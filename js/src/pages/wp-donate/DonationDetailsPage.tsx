@@ -19,6 +19,12 @@ type DonationRow = {
 	mobile_phone?: string | null
 	upload_tax_bureau?: string | null
 	join_member?: string | null
+	gender?: string | null
+	birthday?: string | null
+	contact_address?: string | null
+	occupation?: string | null
+	marital_status?: string | null
+	identity?: string | null
 	payment?: {
 		trade_no?: string | null
 		payment_type?: string | null
@@ -60,6 +66,12 @@ const ALL_COLUMNS = [
 	'mobile_phone',
 	'upload_tax_bureau',
 	'join_member',
+	'gender',
+	'birthday',
+	'contact_address',
+	'occupation',
+	'marital_status',
+	'identity',
 ] as const
 
 type ColumnKey = (typeof ALL_COLUMNS)[number]
@@ -84,6 +96,12 @@ const COLUMN_LABELS: Record<ColumnKey, string> = {
 	mobile_phone: '行動電話',
 	upload_tax_bureau: '是否上傳國稅局',
 	join_member: '是否加入會員',
+	gender: '性別',
+	birthday: '生日',
+	contact_address: '聯絡地址',
+	occupation: '職業',
+	marital_status: '婚姻狀態',
+	identity: '身分',
 }
 
 export default function DonationDetailsPage() {
@@ -395,7 +413,7 @@ export default function DonationDetailsPage() {
 			{data && (
 				<>
 					<div className="bg-white border rounded overflow-auto">
-						<table className="min-w-[2200px] w-full text-sm" style={{ whiteSpace: 'nowrap' }}>
+						<table className="min-w-[2800px] w-full text-sm" style={{ whiteSpace: 'nowrap' }}>
 							<thead className="bg-gray-50">
 								<tr>
 									<th className="p-2 text-left">
@@ -424,6 +442,12 @@ export default function DonationDetailsPage() {
 									<th className="p-2 text-left">行動電話</th>
 									<th className="p-2 text-left">上傳國稅局</th>
 									<th className="p-2 text-left">加入會員</th>
+									<th className="p-2 text-left">性別</th>
+									<th className="p-2 text-left">生日</th>
+									<th className="p-2 text-left">聯絡地址</th>
+									<th className="p-2 text-left">職業</th>
+									<th className="p-2 text-left">婚姻狀態</th>
+									<th className="p-2 text-left">身分</th>
 									<th className="p-2 text-left">收據</th>
 									<th className="p-2 text-left">操作</th>
 								</tr>
@@ -478,6 +502,12 @@ export default function DonationDetailsPage() {
 										<td className="p-2">{d.mobile_phone || '-'}</td>
 										<td className="p-2">{d.upload_tax_bureau || '-'}</td>
 										<td className="p-2">{d.join_member || '-'}</td>
+										<td className="p-2">{d.gender || '-'}</td>
+										<td className="p-2">{d.birthday || '-'}</td>
+										<td className="p-2">{d.contact_address || '-'}</td>
+										<td className="p-2">{d.occupation || '-'}</td>
+										<td className="p-2">{d.marital_status || '-'}</td>
+										<td className="p-2">{d.identity || '-'}</td>
 										<td className="p-2">
 											<div className="flex items-center gap-1">
 												<span

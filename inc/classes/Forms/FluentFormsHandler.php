@@ -277,6 +277,12 @@ final class FluentFormsHandler {
 			'join_member'        => isset($extracted_data['join_member']) ? (string) $extracted_data['join_member'] : null,
 			'id_number'          => isset($extracted_data['id_number']) ? (string) $extracted_data['id_number'] : null,
 			'purpose'            => isset($extracted_data['donation_purpose']) ? (string) $extracted_data['donation_purpose'] : null,
+			'gender'             => isset($extracted_data['gender']) ? (string) $extracted_data['gender'] : null,
+			'birthday'           => isset($extracted_data['birthday']) ? (string) $extracted_data['birthday'] : null,
+			'contact_address'    => isset($extracted_data['contact_address']) ? (string) $extracted_data['contact_address'] : null,
+			'occupation'         => isset($extracted_data['occupation']) ? (string) $extracted_data['occupation'] : null,
+			'marital_status'     => isset($extracted_data['marital_status']) ? (string) $extracted_data['marital_status'] : null,
+			'identity'           => isset($extracted_data['identity']) ? (string) $extracted_data['identity'] : null,
 		];
 
 		\error_log('WP Donate: Extracted data: ' . \wp_json_encode($extracted_data));
@@ -295,6 +301,19 @@ final class FluentFormsHandler {
 		}
 
 		\error_log('WP Donate: Donation record created successfully, ID: ' . $donation_id);
+
+		// ============================================
+		// 【會員建立】如果勾選加入會員，建立 WordPress 使用者
+		// ============================================
+		$join_member_value = $extracted_data['join_member'] ?? '';
+		if (!empty($join_member_value) && self::is_positive_value($join_member_value)) {
+			$new_user_id = self::maybe_create_member($extracted_data, $form_data);
+			if ($new_user_id) {
+				// 將會員 ID 關聯到捐款記錄
+				Donation::update($donation_id, ['user_id' => $new_user_id]);
+				\error_log('WP Donate: Member created/linked, user_id: ' . $new_user_id . ', donation_id: ' . $donation_id);
+			}
+		}
 
 		// Get donation record
 		$donation = Donation::get($donation_id);
@@ -694,5 +713,130 @@ final class FluentFormsHandler {
 		}
 
 		\do_action('wp_donate_payment_status_updated', $insert_id, $status);
+	}
+
+	/**
+	 * Check if a value is a positive/affirmative value
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	private static function is_positive_value($value): bool {
+		if (empty($value)) {
+			return false;
+		}
+
+		$value = \strtolower(\trim((string) $value));
+
+		// Common positive values (Chinese and English)
+		$positive_values = [
+			'yes', 'y', '1', 'true', 'on',
+			'是', '要', '加入', '同意', '確認', '願意',
+		];
+
+		return \in_array($value, $positive_values, true);
+	}
+
+	/**
+	 * Create a WordPress member from donation form data
+	 *
+	 * @param array<string, mixed> $extracted_data Extracted form data.
+	 * @param array<string, mixed> $form_data Raw form data.
+	 * @return int|false User ID or false on failure.
+	 */
+	private static function maybe_create_member(array $extracted_data, array $form_data) {
+		$email = \is_array($extracted_data['donor_email'] ?? '') 
+			? ($extracted_data['donor_email'][0] ?? '') 
+			: (string) ($extracted_data['donor_email'] ?? '');
+		$email = \sanitize_email($email);
+
+		if (empty($email) || !\is_email($email)) {
+			\error_log('WP Donate: Cannot create member - invalid email: ' . $email);
+			return false;
+		}
+
+		// Check if user already exists
+		$existing_user = \get_user_by('email', $email);
+		if ($existing_user) {
+			\error_log('WP Donate: User already exists with email: ' . $email . ', user_id: ' . $existing_user->ID);
+			// Update user_meta with latest data
+			self::update_member_meta($existing_user->ID, $extracted_data);
+			return $existing_user->ID;
+		}
+
+		// Get password from form data (using Name Attribute = "password")
+		$password = $form_data['password'] ?? '';
+		if (empty($password)) {
+			// Fallback: try from extracted_data
+			$password = $extracted_data['password'] ?? '';
+		}
+
+		if (empty($password)) {
+			\error_log('WP Donate: Cannot create member - no password provided');
+			return false;
+		}
+
+		// Prepare display name
+		$donor_name = \is_array($extracted_data['donor_name'] ?? '')
+			? \implode(' ', $extracted_data['donor_name'])
+			: (string) ($extracted_data['donor_name'] ?? '');
+		$donor_name = \sanitize_text_field($donor_name);
+
+		// Create user
+		$user_data = [
+			'user_login'   => $email, // Use email as username
+			'user_email'   => $email,
+			'user_pass'    => $password,
+			'display_name' => $donor_name ?: $email,
+			'first_name'   => $donor_name,
+			'role'         => 'subscriber',
+		];
+
+		$user_id = \wp_insert_user($user_data);
+
+		if (\is_wp_error($user_id)) {
+			\error_log('WP Donate: Failed to create member - ' . $user_id->get_error_message());
+			return false;
+		}
+
+		\error_log('WP Donate: New member created, user_id: ' . $user_id . ', email: ' . $email);
+
+		// Save user meta
+		self::update_member_meta($user_id, $extracted_data);
+
+		// Trigger action
+		\do_action('wp_donate_member_created', $user_id, $extracted_data);
+
+		return $user_id;
+	}
+
+	/**
+	 * Update member meta with donation form data
+	 *
+	 * @param int                  $user_id User ID.
+	 * @param array<string, mixed> $extracted_data Extracted form data.
+	 * @return void
+	 */
+	private static function update_member_meta(int $user_id, array $extracted_data): void {
+		$meta_fields = [
+			'gender'          => 'wp_donate_gender',
+			'birthday'        => 'wp_donate_birthday',
+			'contact_address' => 'wp_donate_contact_address',
+			'occupation'      => 'wp_donate_occupation',
+			'marital_status'  => 'wp_donate_marital_status',
+			'identity'        => 'wp_donate_identity',
+			'mobile_phone'    => 'wp_donate_mobile_phone',
+			'id_number'       => 'wp_donate_id_number',
+			'receipt_title'   => 'wp_donate_receipt_title',
+		];
+
+		foreach ($meta_fields as $data_key => $meta_key) {
+			if (isset($extracted_data[$data_key]) && !empty($extracted_data[$data_key])) {
+				$value = \sanitize_text_field((string) $extracted_data[$data_key]);
+				\update_user_meta($user_id, $meta_key, $value);
+			}
+		}
+
+		\error_log('WP Donate: Updated user_meta for user_id: ' . $user_id);
 	}
 }

@@ -655,6 +655,9 @@ final class NewebPayAPI {
 			$payment_id = PaymentModel::update_or_create($payment_data);
 
 			if ($payment_id) {
+				// 記錄付款前的狀態，避免重複觸發
+				$was_already_paid = ($donation->status === Donation::STATUS_PAID);
+
 				// Update donation status
 				Donation::update($donation->id, [
 					'status'        => Donation::STATUS_PAID,
@@ -663,8 +666,13 @@ final class NewebPayAPI {
 
 				\error_log('WP Donate: Payment record created/updated - Payment ID: ' . $payment_id);
 
-				// Trigger action for successful payment
-				\do_action('wp_donate_payment_success', $donation->id, $payment_id, $decrypted_data);
+				// Trigger action for successful payment (only if not already paid)
+				if (!$was_already_paid) {
+					\do_action('wp_donate_payment_success', $donation->id, $payment_id, $decrypted_data);
+					\error_log('WP Donate: Triggered wp_donate_payment_success for donation: ' . $donation->id);
+				} else {
+					\error_log('WP Donate: Donation ' . $donation->id . ' was already paid, skipping wp_donate_payment_success');
+				}
 
 				return [
 					'donation' => $donation,

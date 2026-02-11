@@ -131,6 +131,12 @@ final class Donation {
 			'upload_tax_bureau'  => isset($data['upload_tax_bureau']) ? \sanitize_text_field($data['upload_tax_bureau']) : null,
 			'join_member'        => isset($data['join_member']) ? \sanitize_text_field($data['join_member']) : null,
 			'id_number'          => isset($data['id_number']) ? \sanitize_text_field($data['id_number']) : null,
+			'gender'             => isset($data['gender']) ? \sanitize_text_field($data['gender']) : null,
+			'birthday'           => isset($data['birthday']) ? \sanitize_text_field($data['birthday']) : null,
+			'contact_address'    => isset($data['contact_address']) ? \sanitize_text_field($data['contact_address']) : null,
+			'occupation'         => isset($data['occupation']) ? \sanitize_text_field($data['occupation']) : null,
+			'marital_status'     => isset($data['marital_status']) ? \sanitize_text_field($data['marital_status']) : null,
+			'identity'           => isset($data['identity']) ? \sanitize_text_field($data['identity']) : null,
 			'created_at'         => $data['created_at'] ?? $now,
 			'updated_at'         => $now,
 		];
@@ -296,6 +302,30 @@ final class Donation {
 
 		if (isset($data['id_number'])) {
 			$update_data['id_number'] = \sanitize_text_field($data['id_number']);
+		}
+
+		if (isset($data['gender'])) {
+			$update_data['gender'] = \sanitize_text_field($data['gender']);
+		}
+
+		if (isset($data['birthday'])) {
+			$update_data['birthday'] = \sanitize_text_field($data['birthday']);
+		}
+
+		if (isset($data['contact_address'])) {
+			$update_data['contact_address'] = \sanitize_text_field($data['contact_address']);
+		}
+
+		if (isset($data['occupation'])) {
+			$update_data['occupation'] = \sanitize_text_field($data['occupation']);
+		}
+
+		if (isset($data['marital_status'])) {
+			$update_data['marital_status'] = \sanitize_text_field($data['marital_status']);
+		}
+
+		if (isset($data['identity'])) {
+			$update_data['identity'] = \sanitize_text_field($data['identity']);
 		}
 
 		// Always update updated_at
