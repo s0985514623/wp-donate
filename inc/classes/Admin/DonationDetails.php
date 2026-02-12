@@ -651,7 +651,7 @@ final class DonationDetails {
 				[
 					$donation->donor_name,
 					$donation->donation_no,
-					\number_format($donation->amount),
+					\number_format((float) $donation->amount),
 					$donation->donation_date,
 				],
 				$message

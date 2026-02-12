@@ -225,8 +225,8 @@ final class Payment {
 
 		if ($existing) {
 			// Update existing payment
-			$updated = self::update($existing->id, $data);
-			return $updated ? $existing->id : false;
+			$updated = self::update((int) $existing->id, $data);
+			return $updated ? (int) $existing->id : false;
 		}
 
 		// Create new payment

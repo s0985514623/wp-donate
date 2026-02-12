@@ -328,7 +328,7 @@ final class EmailSender {
 		$message .= '<br>';
 		$message .= \sprintf(
 			\esc_html__('捐款金額：NT$ %s', 'wp_donate'),
-			\number_format($donation->amount)
+			\number_format((float) $donation->amount)
 		);
 		$message .= '<br>';
 		$message .= \sprintf(
@@ -369,7 +369,7 @@ final class EmailSender {
 		$message .= '<br>';
 		$message .= \sprintf(
 			\esc_html__('捐款金額：NT$ %s', 'wp_donate'),
-			\number_format($donation->amount)
+			\number_format((float) $donation->amount)
 		);
 		$message .= '<br>';
 		$message .= \sprintf(

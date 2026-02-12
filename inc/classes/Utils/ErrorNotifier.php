@@ -61,7 +61,7 @@ final class ErrorNotifier {
 		$message .= '<br>';
 		$message .= \sprintf(
 			\esc_html__('捐款金額：NT$ %s', 'wp_donate'),
-			\number_format($donation->amount)
+			\number_format((float) $donation->amount)
 		);
 
 		self::send_error_notification($subject, $message);
@@ -150,7 +150,7 @@ final class ErrorNotifier {
 		$message .= '<br>';
 		$message .= \sprintf(
 			\esc_html__('捐款金額：NT$ %s', 'wp_donate'),
-			\number_format($donation->amount)
+			\number_format((float) $donation->amount)
 		);
 
 		if (!empty($payment_data)) {
