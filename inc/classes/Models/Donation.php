@@ -57,6 +57,11 @@ final class Donation {
 		$date = \date('Ymd');
 		$time = \time();
 
+		// Check if test mode is enabled
+		$settings  = \get_option('wp_donate_settings', []);
+		$test_mode = !empty($settings['test_mode']) && $settings['test_mode'] === '1';
+		$prefix    = $test_mode ? 'T_DN' : 'DN';
+
 		// Get last donation number for today
 		// 注意：使用底線（_）而不是連字號（-），以符合藍新金流的 MerchantOrderNo 格式要求
 		global $wpdb;
@@ -64,14 +69,14 @@ final class Donation {
 		$last_no = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT donation_no FROM {$table} WHERE donation_no LIKE %s ORDER BY id DESC LIMIT 1",
-				'DN' . $date . '_%'
+				$prefix . $date . '_%'
 			)
 		);
 
 		if ($last_no) {
-			// Extract sequence number (支援舊格式的連字號和新格式的底線)
-			$parts = \preg_split('/[-_]/', $last_no);
-			$seq   = isset($parts[1]) ? (int) $parts[1] : 0;
+			// Extract sequence number - get the last segment after the last underscore
+			$last_underscore_pos = \strrpos($last_no, '_');
+			$seq = $last_underscore_pos !== false ? (int) \substr($last_no, $last_underscore_pos + 1) : 0;
 			$seq++;
 		} else {
 			$seq = 1;
@@ -80,7 +85,7 @@ final class Donation {
 		$seq_str = \str_pad((string) $seq, 6, '0', STR_PAD_LEFT);
 
 		// 使用底線（_）而不是連字號（-），符合藍新金流 MerchantOrderNo 格式要求
-		return 'DN' . $date . '_' . $seq_str;
+		return $prefix . $date . '_' . $seq_str;
 	}
 
 	/**
@@ -131,6 +136,10 @@ final class Donation {
 			'upload_tax_bureau'  => isset($data['upload_tax_bureau']) ? \sanitize_text_field($data['upload_tax_bureau']) : null,
 			'join_member'        => isset($data['join_member']) ? \sanitize_text_field($data['join_member']) : null,
 			'id_number'          => isset($data['id_number']) ? \sanitize_text_field($data['id_number']) : null,
+			'personal_id'        => isset($data['personal_id']) ? \sanitize_text_field($data['personal_id']) : null,
+			'company_id'         => isset($data['company_id']) ? \sanitize_text_field($data['company_id']) : null,
+			'identity_type'      => isset($data['identity_type']) ? \sanitize_text_field($data['identity_type']) : null,
+			'receipt_delivery'   => isset($data['receipt_delivery']) ? \sanitize_text_field($data['receipt_delivery']) : null,
 			'gender'             => isset($data['gender']) ? \sanitize_text_field($data['gender']) : null,
 			'birthday'           => isset($data['birthday']) ? \sanitize_text_field($data['birthday']) : null,
 			'contact_address'    => isset($data['contact_address']) ? \sanitize_text_field($data['contact_address']) : null,
@@ -304,6 +313,22 @@ final class Donation {
 			$update_data['id_number'] = \sanitize_text_field($data['id_number']);
 		}
 
+		if (isset($data['personal_id'])) {
+			$update_data['personal_id'] = \sanitize_text_field($data['personal_id']);
+		}
+
+		if (isset($data['company_id'])) {
+			$update_data['company_id'] = \sanitize_text_field($data['company_id']);
+		}
+
+		if (isset($data['identity_type'])) {
+			$update_data['identity_type'] = \sanitize_text_field($data['identity_type']);
+		}
+
+		if (isset($data['receipt_delivery'])) {
+			$update_data['receipt_delivery'] = \sanitize_text_field($data['receipt_delivery']);
+		}
+
 		if (isset($data['gender'])) {
 			$update_data['gender'] = \sanitize_text_field($data['gender']);
 		}
@@ -378,18 +403,26 @@ final class Donation {
 		$table = self::get_table_name();
 
 		$defaults = [
-			'status'        => '',
-			'form_id'       => 0,
-			'date_from'     => '',
-			'date_to'       => '',
-			'amount_min'    => 0,
-			'amount_max'    => 0,
-			'donor_email'   => '',
-			'donor_name'    => '',
-			'orderby'       => 'donation_date',
-			'order'         => 'DESC',
-			'limit'         => 100,
-			'offset'        => 0,
+			'status'           => '',
+			'form_id'          => 0,
+			'date_from'        => '',
+			'date_to'          => '',
+			'amount_min'       => 0,
+			'amount_max'       => 0,
+			'donor_email'      => '',
+			'donor_name'       => '',
+			'interaction_method' => '',
+			'gender'           => '',
+			'birthday_from'    => '',
+			'birthday_to'      => '',
+			'occupation'       => '',
+			'marital_status'   => '',
+			'receipt_delivery' => '',
+			'upload_tax_bureau' => '',
+			'orderby'          => 'donation_date',
+			'order'            => 'DESC',
+			'limit'            => 100,
+			'offset'           => 0,
 		];
 
 		$args = \wp_parse_args($args, $defaults);
@@ -435,6 +468,46 @@ final class Donation {
 		if (!empty($args['donor_name'])) {
 			$where[]   = 'donor_name LIKE %s';
 			$prepare[] = '%' . $wpdb->esc_like($args['donor_name']) . '%';
+		}
+
+		if (!empty($args['interaction_method'])) {
+			$where[]   = 'interaction_method LIKE %s';
+			$prepare[] = '%' . $wpdb->esc_like($args['interaction_method']) . '%';
+		}
+
+		if (!empty($args['gender'])) {
+			$where[]   = 'gender = %s';
+			$prepare[] = $args['gender'];
+		}
+
+		if (!empty($args['birthday_from'])) {
+			$where[]   = 'birthday >= %s';
+			$prepare[] = $args['birthday_from'];
+		}
+
+		if (!empty($args['birthday_to'])) {
+			$where[]   = 'birthday <= %s';
+			$prepare[] = $args['birthday_to'];
+		}
+
+		if (!empty($args['occupation'])) {
+			$where[]   = 'occupation = %s';
+			$prepare[] = $args['occupation'];
+		}
+
+		if (!empty($args['marital_status'])) {
+			$where[]   = 'marital_status = %s';
+			$prepare[] = $args['marital_status'];
+		}
+
+		if (!empty($args['receipt_delivery'])) {
+			$where[]   = 'receipt_delivery = %s';
+			$prepare[] = $args['receipt_delivery'];
+		}
+
+		if (!empty($args['upload_tax_bureau'])) {
+			$where[]   = 'upload_tax_bureau = %s';
+			$prepare[] = $args['upload_tax_bureau'];
 		}
 
 		$where_clause = \implode(' AND ', $where);
@@ -479,14 +552,22 @@ final class Donation {
 		$table = self::get_table_name();
 
 		$defaults = [
-			'status'      => '',
-			'form_id'     => 0,
-			'date_from'   => '',
-			'date_to'     => '',
-			'amount_min'  => 0,
-			'amount_max'  => 0,
-			'donor_email' => '',
-			'donor_name'  => '',
+			'status'           => '',
+			'form_id'          => 0,
+			'date_from'        => '',
+			'date_to'          => '',
+			'amount_min'       => 0,
+			'amount_max'       => 0,
+			'donor_email'      => '',
+			'donor_name'       => '',
+			'interaction_method' => '',
+			'gender'           => '',
+			'birthday_from'    => '',
+			'birthday_to'      => '',
+			'occupation'       => '',
+			'marital_status'   => '',
+			'receipt_delivery' => '',
+			'upload_tax_bureau' => '',
 		];
 
 		$args = \wp_parse_args($args, $defaults);
@@ -532,6 +613,46 @@ final class Donation {
 		if (!empty($args['donor_name'])) {
 			$where[]   = 'donor_name LIKE %s';
 			$prepare[] = '%' . $wpdb->esc_like($args['donor_name']) . '%';
+		}
+
+		if (!empty($args['interaction_method'])) {
+			$where[]   = 'interaction_method LIKE %s';
+			$prepare[] = '%' . $wpdb->esc_like($args['interaction_method']) . '%';
+		}
+
+		if (!empty($args['gender'])) {
+			$where[]   = 'gender = %s';
+			$prepare[] = $args['gender'];
+		}
+
+		if (!empty($args['birthday_from'])) {
+			$where[]   = 'birthday >= %s';
+			$prepare[] = $args['birthday_from'];
+		}
+
+		if (!empty($args['birthday_to'])) {
+			$where[]   = 'birthday <= %s';
+			$prepare[] = $args['birthday_to'];
+		}
+
+		if (!empty($args['occupation'])) {
+			$where[]   = 'occupation = %s';
+			$prepare[] = $args['occupation'];
+		}
+
+		if (!empty($args['marital_status'])) {
+			$where[]   = 'marital_status = %s';
+			$prepare[] = $args['marital_status'];
+		}
+
+		if (!empty($args['receipt_delivery'])) {
+			$where[]   = 'receipt_delivery = %s';
+			$prepare[] = $args['receipt_delivery'];
+		}
+
+		if (!empty($args['upload_tax_bureau'])) {
+			$where[]   = 'upload_tax_bureau = %s';
+			$prepare[] = $args['upload_tax_bureau'];
 		}
 
 		$where_clause = \implode(' AND ', $where);

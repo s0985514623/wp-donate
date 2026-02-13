@@ -276,6 +276,10 @@ final class FluentFormsHandler {
 			'upload_tax_bureau'  => isset($extracted_data['upload_tax_bureau']) ? (string) $extracted_data['upload_tax_bureau'] : null,
 			'join_member'        => isset($extracted_data['join_member']) ? (string) $extracted_data['join_member'] : null,
 			'id_number'          => isset($extracted_data['id_number']) ? (string) $extracted_data['id_number'] : null,
+			'personal_id'        => isset($extracted_data['personal_id']) ? (string) $extracted_data['personal_id'] : null,
+			'company_id'         => isset($extracted_data['company_id']) ? (string) $extracted_data['company_id'] : null,
+			'identity_type'      => isset($extracted_data['identity_type']) ? (string) $extracted_data['identity_type'] : null,
+			'receipt_delivery'   => isset($extracted_data['receipt_delivery']) ? (string) $extracted_data['receipt_delivery'] : null,
 			'purpose'            => isset($extracted_data['donation_purpose']) ? (string) $extracted_data['donation_purpose'] : null,
 			'gender'             => isset($extracted_data['gender']) ? (string) $extracted_data['gender'] : null,
 			'birthday'           => isset($extracted_data['birthday']) ? (string) $extracted_data['birthday'] : null,
@@ -827,6 +831,8 @@ final class FluentFormsHandler {
 			'identity'        => 'wp_donate_identity',
 			'mobile_phone'    => 'wp_donate_mobile_phone',
 			'id_number'       => 'wp_donate_id_number',
+			'personal_id'     => 'wp_donate_personal_id',
+			'company_id'      => 'wp_donate_company_id',
 			'receipt_title'   => 'wp_donate_receipt_title',
 		];
 

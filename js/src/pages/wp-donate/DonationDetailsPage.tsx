@@ -12,7 +12,10 @@ type DonationRow = {
 	donation_date: string
 	status: string
 	tax_id?: string | null
-	id_number?: string | null
+	personal_id?: string | null
+	company_id?: string | null
+	identity_type?: string | null
+	receipt_delivery?: string | null
 	interaction_method?: string | null
 	need_receipt?: string | null
 	anonymous_credit?: string | null
@@ -59,19 +62,20 @@ const ALL_COLUMNS = [
 	'receipt_sent',
 	'receipt_no',
 	'tax_id',
-	'id_number',
+	'personal_id',
+	'company_id',
+	'identity_type',
+	'receipt_delivery',
 	'interaction_method',
 	'need_receipt',
 	'anonymous_credit',
 	'mobile_phone',
 	'upload_tax_bureau',
-	'join_member',
 	'gender',
 	'birthday',
 	'contact_address',
 	'occupation',
 	'marital_status',
-	'identity',
 ] as const
 
 type ColumnKey = (typeof ALL_COLUMNS)[number]
@@ -89,19 +93,47 @@ const COLUMN_LABELS: Record<ColumnKey, string> = {
 	receipt_sent: '收據已寄送',
 	receipt_no: '收據編號',
 	tax_id: '收據抬頭',
-	id_number: '身分證字號/統一編號',
+	personal_id: '身分證字號',
+	company_id: '統一編號',
+	identity_type: '身分類型',
+	receipt_delivery: '收據寄發',
 	interaction_method: '互動方式',
 	need_receipt: '是否需要捐款收據',
 	anonymous_credit: '徵信匿名',
 	mobile_phone: '行動電話',
 	upload_tax_bureau: '是否上傳國稅局',
-	join_member: '是否加入會員',
 	gender: '性別',
 	birthday: '生日',
 	contact_address: '聯絡地址',
 	occupation: '職業',
 	marital_status: '婚姻狀態',
-	identity: '身分',
+}
+
+/** 身分類型中文對應 */
+const IDENTITY_TYPE_LABELS: Record<string, string> = {
+	Personal: '個人',
+	Company: '企業',
+}
+
+/** 收據寄發中文對應 */
+const RECEIPT_DELIVERY_LABELS: Record<string, string> = {
+	Electronic: '電子收據',
+	Paper: '紙本收據',
+}
+
+/** 付款方式中文對應 */
+const PAYMENT_TYPE_LABELS: Record<string, string> = {
+	CREDIT: '信用卡',
+	VACC: 'ATM轉帳',
+	CVS: '超商代碼',
+	BARCODE: '超商條碼',
+	WEBATM: 'WebATM',
+	LINEPAY: 'LINE Pay',
+	APPLEPAY: 'Apple Pay',
+	ANDROIDPAY: 'Google Pay',
+	SAMSUNGPAY: 'Samsung Pay',
+	TAIWANPAY: '台灣Pay',
+	ESUNWALLET: '玉山Wallet',
 }
 
 export default function DonationDetailsPage() {
@@ -115,6 +147,14 @@ export default function DonationDetailsPage() {
 	const [status, setStatus] = useState('')
 	const [donorName, setDonorName] = useState('')
 	const [donorEmail, setDonorEmail] = useState('')
+	const [interactionMethod, setInteractionMethod] = useState('')
+	const [gender, setGender] = useState('')
+	const [birthdayFrom, setBirthdayFrom] = useState('')
+	const [birthdayTo, setBirthdayTo] = useState('')
+	const [occupation, setOccupation] = useState('')
+	const [maritalStatus, setMaritalStatus] = useState('')
+	const [receiptDelivery, setReceiptDelivery] = useState('')
+	const [uploadTaxBureau, setUploadTaxBureau] = useState('')
 
 	const [selectedIds, setSelectedIds] = useState<number[]>([])
 	const [exportColumns, setExportColumns] = useState<ColumnKey[]>([...ALL_COLUMNS])
@@ -131,8 +171,16 @@ export default function DonationDetailsPage() {
 		if (status) p.status = status
 		if (donorName) p.donor_name = donorName
 		if (donorEmail) p.donor_email = donorEmail
+		if (interactionMethod) p.interaction_method = interactionMethod
+		if (gender) p.gender = gender
+		if (birthdayFrom) p.birthday_from = birthdayFrom
+		if (birthdayTo) p.birthday_to = birthdayTo
+		if (occupation) p.occupation = occupation
+		if (maritalStatus) p.marital_status = maritalStatus
+		if (receiptDelivery) p.receipt_delivery = receiptDelivery
+		if (uploadTaxBureau) p.upload_tax_bureau = uploadTaxBureau
 		return p
-	}, [page, perPage, dateFrom, dateTo, amountMin, amountMax, status, donorName, donorEmail])
+	}, [page, perPage, dateFrom, dateTo, amountMin, amountMax, status, donorName, donorEmail, interactionMethod, gender, birthdayFrom, birthdayTo, occupation, maritalStatus, receiptDelivery, uploadTaxBureau])
 
 	const { data, isLoading, error } = useQuery({
 		queryKey: ['wp-donate', 'donations', params],
@@ -143,6 +191,24 @@ export default function DonationDetailsPage() {
 			return res.data
 		},
 		keepPreviousData: true,
+	})
+
+	type FilterOptions = {
+		interaction_method: string[]
+		gender: string[]
+		occupation: string[]
+		marital_status: string[]
+		receipt_delivery: string[]
+		upload_tax_bureau: string[]
+	}
+
+	const { data: filterOptions } = useQuery({
+		queryKey: ['wp-donate', 'filter-options'],
+		queryFn: async () => {
+			const res = await axios.get<{ data: FilterOptions }>(`/${KEBAB}/v1/donations/filter-options`)
+			return res.data.data
+		},
+		staleTime: 60_000,
 	})
 
 	const toggleSelect = (id: number) => {
@@ -174,6 +240,14 @@ export default function DonationDetailsPage() {
 				status,
 				donor_name: donorName,
 				donor_email: donorEmail,
+				interaction_method: interactionMethod,
+				gender,
+				birthday_from: birthdayFrom,
+				birthday_to: birthdayTo,
+				occupation,
+				marital_status: maritalStatus,
+				receipt_delivery: receiptDelivery,
+				upload_tax_bureau: uploadTaxBureau,
 			},
 		}
 
@@ -237,21 +311,43 @@ export default function DonationDetailsPage() {
 	}
 
 
-	const batchEmail = async () => {
-		const subject = window.prompt('批次寄信主旨：') || ''
-		if (!subject) return
-		const message = window.prompt('批次寄信內容（可用 {donor_name} 等占位符）：') || ''
-		if (!message) return
+	const [showBatchEmailModal, setShowBatchEmailModal] = useState(false)
+	const [batchSubject, setBatchSubject] = useState('')
+	const [batchMessage, setBatchMessage] = useState('')
+	const [batchSending, setBatchSending] = useState(false)
 
+	const PLACEHOLDERS = [
+		{ key: '{donor_name}', label: '捐款人姓名' },
+		{ key: '{donation_no}', label: '捐款編號' },
+		{ key: '{amount}', label: '捐款金額' },
+		{ key: '{donation_date}', label: '捐款日期' },
+		{ key: '{donor_email}', label: 'Email' },
+		{ key: '{receipt_title}', label: '收據抬頭' },
+		{ key: '{personal_id}', label: '身分證字號' },
+		{ key: '{company_id}', label: '統一編號' },
+		{ key: '{payment_type}', label: '付款方式' },
+	] as const
+
+	const handleBatchEmailSend = async () => {
+		if (!batchSubject.trim() || !batchMessage.trim()) {
+			window.alert('請填寫主旨和內容')
+			return
+		}
+		setBatchSending(true)
 		try {
 			await axios.post(`/${KEBAB}/v1/donations/batch-email`, {
 				donation_ids: selectedIds,
-				subject,
-				message,
+				subject: batchSubject,
+				message: batchMessage,
 			})
 			window.alert('已送出批次寄信請求')
+			setShowBatchEmailModal(false)
+			setBatchSubject('')
+			setBatchMessage('')
 		} catch (err: any) {
 			window.alert('批次寄信失敗：' + (err?.response?.data?.message || err.message))
+		} finally {
+			setBatchSending(false)
 		}
 	}
 
@@ -280,7 +376,7 @@ export default function DonationDetailsPage() {
 						type="button"
 						className="border rounded px-3 py-1 bg-white"
 						disabled={!selectedIds.length}
-						onClick={batchEmail}
+						onClick={() => setShowBatchEmailModal(true)}
 					>
 						批次寄信（{selectedIds.length}）
 					</button>
@@ -379,6 +475,126 @@ export default function DonationDetailsPage() {
 							}}
 						/>
 					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">互動方式</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={interactionMethod}
+							onChange={(e) => {
+								setPage(1)
+								setInteractionMethod(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.interaction_method?.map((v) => (
+								<option key={v} value={v}>{v}</option>
+							))}
+						</select>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">性別</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={gender}
+							onChange={(e) => {
+								setPage(1)
+								setGender(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.gender?.map((v) => (
+								<option key={v} value={v}>{v}</option>
+							))}
+						</select>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">生日（起）</div>
+						<input
+							type="date"
+							className="border rounded px-2 py-1 w-full"
+							value={birthdayFrom}
+							onChange={(e) => {
+								setPage(1)
+								setBirthdayFrom(e.target.value)
+							}}
+						/>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">生日（迄）</div>
+						<input
+							type="date"
+							className="border rounded px-2 py-1 w-full"
+							value={birthdayTo}
+							onChange={(e) => {
+								setPage(1)
+								setBirthdayTo(e.target.value)
+							}}
+						/>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">職業</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={occupation}
+							onChange={(e) => {
+								setPage(1)
+								setOccupation(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.occupation?.map((v) => (
+								<option key={v} value={v}>{v}</option>
+							))}
+						</select>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">婚姻狀態</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={maritalStatus}
+							onChange={(e) => {
+								setPage(1)
+								setMaritalStatus(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.marital_status?.map((v) => (
+								<option key={v} value={v}>{v}</option>
+							))}
+						</select>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">收據寄發</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={receiptDelivery}
+							onChange={(e) => {
+								setPage(1)
+								setReceiptDelivery(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.receipt_delivery?.map((v) => (
+								<option key={v} value={v}>{RECEIPT_DELIVERY_LABELS[v] || v}</option>
+							))}
+						</select>
+					</label>
+					<label className="text-sm">
+						<div className="text-xs text-gray-600 mb-1">上傳國稅局</div>
+						<select
+							className="border rounded px-2 py-1 w-full"
+							value={uploadTaxBureau}
+							onChange={(e) => {
+								setPage(1)
+								setUploadTaxBureau(e.target.value)
+							}}
+						>
+							<option value="">全部</option>
+							{filterOptions?.upload_tax_bureau?.map((v) => (
+								<option key={v} value={v}>{v}</option>
+							))}
+						</select>
+					</label>
 					<div className="text-sm col-span-2 md:col-span-4">
 						<div className="text-xs text-gray-600 mb-1">匯出欄位</div>
 						<div className="flex flex-wrap gap-2">
@@ -435,19 +651,20 @@ export default function DonationDetailsPage() {
 									<th className="p-2 text-left">交易序號</th>
 									<th className="p-2 text-left">付款方式</th>
 									<th className="p-2 text-left">收據抬頭</th>
-									<th className="p-2 text-left">身分證字號/統編</th>
+									<th className="p-2 text-left">身分證字號</th>
+									<th className="p-2 text-left">統一編號</th>
+									<th className="p-2 text-left">身分類型</th>
+									<th className="p-2 text-left">收據寄發</th>
 									<th className="p-2 text-left">互動方式</th>
 									<th className="p-2 text-left">需要收據</th>
 									<th className="p-2 text-left">徵信匿名</th>
 									<th className="p-2 text-left">行動電話</th>
 									<th className="p-2 text-left">上傳國稅局</th>
-									<th className="p-2 text-left">加入會員</th>
 									<th className="p-2 text-left">性別</th>
 									<th className="p-2 text-left">生日</th>
 									<th className="p-2 text-left">聯絡地址</th>
 									<th className="p-2 text-left">職業</th>
 									<th className="p-2 text-left">婚姻狀態</th>
-									<th className="p-2 text-left">身分</th>
 									<th className="p-2 text-left">收據</th>
 									<th className="p-2 text-left">操作</th>
 								</tr>
@@ -493,21 +710,22 @@ export default function DonationDetailsPage() {
 										<td className="p-2 font-mono text-xs">
 											{d.payment?.trade_no || '-'}
 										</td>
-										<td className="p-2">{d.payment?.payment_type || '-'}</td>
+										<td className="p-2">{d.payment?.payment_type ? (PAYMENT_TYPE_LABELS[d.payment.payment_type] || d.payment.payment_type) : '-'}</td>
 										<td className="p-2">{d.tax_id || '-'}</td>
-										<td className="p-2">{d.id_number || '-'}</td>
+										<td className="p-2">{d.personal_id || '-'}</td>
+										<td className="p-2">{d.company_id || '-'}</td>
+										<td className="p-2">{d.identity_type ? (IDENTITY_TYPE_LABELS[d.identity_type] || d.identity_type) : '-'}</td>
+										<td className="p-2">{d.receipt_delivery ? (RECEIPT_DELIVERY_LABELS[d.receipt_delivery] || d.receipt_delivery) : '-'}</td>
 										<td className="p-2">{d.interaction_method || '-'}</td>
 										<td className="p-2">{d.need_receipt || '-'}</td>
 										<td className="p-2">{d.anonymous_credit || '-'}</td>
 										<td className="p-2">{d.mobile_phone || '-'}</td>
 										<td className="p-2">{d.upload_tax_bureau || '-'}</td>
-										<td className="p-2">{d.join_member || '-'}</td>
 										<td className="p-2">{d.gender || '-'}</td>
 										<td className="p-2">{d.birthday || '-'}</td>
 										<td className="p-2">{d.contact_address || '-'}</td>
 										<td className="p-2">{d.occupation || '-'}</td>
 										<td className="p-2">{d.marital_status || '-'}</td>
-										<td className="p-2">{d.identity || '-'}</td>
 										<td className="p-2">
 											<div className="flex items-center gap-1">
 												<span
@@ -589,6 +807,103 @@ export default function DonationDetailsPage() {
 						</div>
 					</div>
 				</>
+			)}
+
+			{/* Batch Email Modal */}
+			{showBatchEmailModal && (
+				<div
+					style={{
+						position: 'fixed',
+						inset: 0,
+						zIndex: 160000,
+						display: 'flex',
+						alignItems: 'center',
+						justifyContent: 'center',
+						backgroundColor: 'rgba(0,0,0,0.45)',
+					}}
+					onClick={(e) => {
+						if (e.target === e.currentTarget) {
+							setShowBatchEmailModal(false)
+							setBatchSubject('')
+							setBatchMessage('')
+						}
+					}}
+				>
+					<div className="bg-white rounded-lg shadow-xl w-full max-w-lg mx-4 p-6" style={{ position: 'relative', zIndex: 160001 }}>
+						<h3 className="text-lg font-semibold mb-4">批次寄信</h3>
+						<p className="text-sm text-gray-500 mb-3">
+							將寄送給 {selectedIds.length} 位捐款人
+						</p>
+
+						<label className="block text-sm mb-3">
+							<div className="text-xs text-gray-600 mb-1">郵件主旨</div>
+							<input
+								type="text"
+								className="border rounded px-3 py-2 w-full"
+								value={batchSubject}
+								onChange={(e) => setBatchSubject(e.target.value)}
+								placeholder="請輸入郵件主旨"
+							/>
+						</label>
+
+						<label className="block text-sm mb-3">
+							<div className="text-xs text-gray-600 mb-1">郵件內容</div>
+							<textarea
+								className="border rounded px-3 py-2 w-full"
+								rows={8}
+								value={batchMessage}
+								onChange={(e) => setBatchMessage(e.target.value)}
+								placeholder="請輸入郵件內容，支援多行輸入"
+							/>
+						</label>
+
+						<div className="mb-4">
+							<div className="text-xs text-gray-600 mb-1">可用佔位符</div>
+							<div className="bg-gray-50 border rounded p-3">
+								<div className="grid grid-cols-2 gap-1">
+									{PLACEHOLDERS.map((ph) => (
+										<div
+											key={ph.key}
+											className="text-xs flex items-center gap-1 cursor-pointer hover:bg-gray-100 px-1 py-0.5 rounded"
+											onClick={() => {
+												setBatchMessage((prev) => prev + ph.key)
+											}}
+											title="點擊插入"
+										>
+											<code className="bg-gray-200 px-1 rounded text-blue-700">
+												{ph.key}
+											</code>
+											<span className="text-gray-500">{ph.label}</span>
+										</div>
+									))}
+								</div>
+							</div>
+						</div>
+
+						<div className="flex justify-end gap-2">
+							<button
+								type="button"
+								className="border rounded px-4 py-2 bg-white hover:bg-gray-50 text-sm"
+								onClick={() => {
+									setShowBatchEmailModal(false)
+									setBatchSubject('')
+									setBatchMessage('')
+								}}
+								disabled={batchSending}
+							>
+								取消
+							</button>
+							<button
+								type="button"
+								className="border rounded px-4 py-2 bg-blue-500 text-white hover:bg-blue-600 text-sm"
+								onClick={handleBatchEmailSend}
+								disabled={batchSending || !batchSubject.trim() || !batchMessage.trim()}
+							>
+								{batchSending ? '寄送中…' : '送出'}
+							</button>
+						</div>
+					</div>
+				</div>
 			)}
 		</div>
 	)

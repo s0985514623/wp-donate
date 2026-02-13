@@ -112,6 +112,19 @@ final class Settings {
 			]
 		);
 
+		// Register settings field: Test Mode
+		\add_settings_field(
+			'wp_donate_test_mode',
+			\esc_html__('測試模式', 'wp_donate'),
+			[__CLASS__, 'render_test_mode_field'],
+			self::MENU_SLUG,
+			'wp_donate_general_section',
+			[
+				'label_for' => 'wp_donate_test_mode',
+				'class'     => 'wp-donate-test-mode-row',
+			]
+		);
+
 		// Register Form Field Mapping settings section
 		\add_settings_section(
 			'wp_donate_field_mapping_section',
@@ -337,6 +350,9 @@ final class Settings {
 			$sanitized['form_id'] = \sanitize_text_field($input['form_id']);
 		}
 
+		// Sanitize test mode
+		$sanitized['test_mode'] = !empty($input['test_mode']) ? '1' : '0';
+
 		// Sanitize NewebPay settings
 		if (isset($input['newebpay_merchant_id'])) {
 			$sanitized['newebpay_merchant_id'] = \sanitize_text_field($input['newebpay_merchant_id']);
@@ -436,6 +452,32 @@ final class Settings {
 		/>
 		<p class="description">
 			<?php echo \esc_html__('輸入要攔截的表單ID，多個ID請用逗號分隔。', 'wp_donate'); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render test mode field
+	 *
+	 * @param array $args Field arguments.
+	 * @return void
+	 */
+	public static function render_test_mode_field(array $args): void {
+		$settings  = \get_option('wp_donate_settings', []);
+		$test_mode = isset($settings['test_mode']) ? $settings['test_mode'] : '0';
+		?>
+		<label>
+			<input 
+				type="checkbox" 
+				id="<?php echo \esc_attr($args['label_for']); ?>" 
+				name="wp_donate_settings[test_mode]" 
+				value="1"
+				<?php \checked($test_mode, '1'); ?>
+			/>
+			<?php echo \esc_html__('啟用測試模式', 'wp_donate'); ?>
+		</label>
+		<p class="description">
+			<?php echo \esc_html__('啟用後，捐款編號前方將加上 T_ 前綴（例如：T_DN20260212_000001），方便區分測試資料。', 'wp_donate'); ?>
 		</p>
 		<?php
 	}
@@ -858,7 +900,9 @@ final class Settings {
 			'donor_email'       => ['label' => \esc_html__('Email', 'wp_donate'), 'required' => true, 'types' => ['input_email']],
 			'amount'            => ['label' => \esc_html__('捐款金額', 'wp_donate'), 'required' => true, 'types' => ['input_number', 'payment_amount']],
 			'receipt_title'     => ['label' => \esc_html__('收據抬頭', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_name']],
-			'id_number'         => ['label' => \esc_html__('身分證字號/統一編號', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_mask']],
+			'personal_id'       => ['label' => \esc_html__('身分證字號', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_mask']],
+			'company_id'        => ['label' => \esc_html__('統一編號', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'input_mask']],
+			'identity_type'     => ['label' => \esc_html__('身分類型', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 			'donation_purpose'  => ['label' => \esc_html__('捐款用途', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
 			'payment_type'      => ['label' => \esc_html__('付款方式', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select'], 'is_payment_type' => true],
 			'interaction_method' => ['label' => \esc_html__('互動方式', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
@@ -866,14 +910,12 @@ final class Settings {
 			'anonymous_credit'  => ['label' => \esc_html__('徵信匿名', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 			'mobile_phone'      => ['label' => \esc_html__('行動電話', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'phone', 'input_mask']],
 			'upload_tax_bureau' => ['label' => \esc_html__('是否上傳國稅局', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
-			'join_member'       => ['label' => \esc_html__('是否加入會員', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
-			'password'          => ['label' => \esc_html__('會員密碼', 'wp_donate'), 'required' => false, 'types' => ['input_password', 'input_text']],
 			'gender'            => ['label' => \esc_html__('性別', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 			'birthday'          => ['label' => \esc_html__('生日', 'wp_donate'), 'required' => false, 'types' => ['input_date', 'input_text']],
 			'contact_address'   => ['label' => \esc_html__('聯絡地址', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'address']],
 			'occupation'        => ['label' => \esc_html__('職業', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
 			'marital_status'    => ['label' => \esc_html__('婚姻狀態', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
-			'identity'          => ['label' => \esc_html__('身分', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
+			'receipt_delivery'  => ['label' => \esc_html__('收據寄發', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 		];
 
 		// Extract available fields from schema for dropdown

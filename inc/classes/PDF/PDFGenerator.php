@@ -42,6 +42,19 @@ final class PDFGenerator {
 	 * @return void
 	 */
 	public static function generate_receipt_on_payment_success(int $donation_id, int $payment_id, array $payment_data): void {
+		// Check receipt delivery method — only auto-generate PDF for Electronic receipts
+		$donation = Donation::get($donation_id);
+		if (!$donation) {
+			\error_log('WP Donate: generate_receipt_on_payment_success - Donation not found: ' . $donation_id);
+			return;
+		}
+
+		$receipt_delivery = \strtolower(\trim($donation->receipt_delivery ?? ''));
+		if ($receipt_delivery !== 'electronic') {
+			\error_log('WP Donate: generate_receipt_on_payment_success - Receipt delivery is "' . ($donation->receipt_delivery ?? '') . '", skipping PDF generation. Donation ID: ' . $donation_id);
+			return;
+		}
+
 		// Generate PDF receipt
 		$result = self::generate_receipt($donation_id);
 
@@ -98,10 +111,19 @@ final class PDFGenerator {
 		$donation_date_ts = \strtotime($donation->donation_date);
 		$donation_date_str = $donation_date_ts ? \date('Y/m/d', $donation_date_ts) : '';
 
+		// Determine id_number based on identity_type
+		$identity_type = \strtolower(\trim($donation->identity_type ?? ''));
+		if ($identity_type === 'company') {
+			$id_number_value = $donation->company_id ?? $donation->id_number ?? '';
+		} else {
+			// Default to personal_id (includes 'personal' and any other/empty value)
+			$id_number_value = $donation->personal_id ?? $donation->id_number ?? '';
+		}
+
 		// Prepare PDF data (field keys match frontend PDF template field definitions)
 		$pdf_data = [
 			'donor_name'       => $donation->donor_name,
-			'id_number'        => $donation->id_number ?? '', // 身分證字號/統一編號
+			'id_number'        => $id_number_value, // 根據身分類型取得身分證字號或統一編號
 			'donation_purpose' => $donation->purpose ?? '', // 捐款用途
 			'payment_method'   => $payment->payment_type ?? '', // 捐款方式
 			'amount'           => \number_format((float) $donation->amount), // 捐款金額

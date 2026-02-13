@@ -27,7 +27,7 @@ final class Migration {
 	/**
 	 * Current database version
 	 */
-	const DB_VERSION = '1.4.0';
+	const DB_VERSION = '1.5.1';
 
 	/**
 	 * Constructor
@@ -45,6 +45,7 @@ final class Migration {
 		$current_version = \get_option(self::DB_VERSION_OPTION, '0.0.0');
 
 		if (\version_compare($current_version, self::DB_VERSION, '<')) {
+			\error_log('WP Donate: Running database migration from ' . $current_version . ' to ' . self::DB_VERSION);
 			self::create_tables();
 
 			// Upgrade from 1.0.0 to 1.1.0: add new columns to donations table
@@ -65,6 +66,12 @@ final class Migration {
 		// Upgrade from 1.3.0 to 1.4.0: add gender, birthday, contact_address, occupation, marital_status, identity columns
 		if (\version_compare($current_version, '1.4.0', '<') && \version_compare($current_version, '0.0.0', '>')) {
 			self::upgrade_to_1_4_0();
+		}
+
+		// Upgrade to 1.5.x: add personal_id, company_id, identity_type, receipt_delivery columns
+		// Always run this check to handle cases where dbDelta silently failed
+		if (\version_compare($current_version, '1.5.1', '<')) {
+			self::upgrade_to_1_5_0();
 		}
 
 		\update_option(self::DB_VERSION_OPTION, self::DB_VERSION);
@@ -196,6 +203,39 @@ final class Migration {
 	}
 
 	/**
+	 * Upgrade to version 1.5.0 - add personal_id, company_id, identity_type, receipt_delivery columns
+	 *
+	 * @return void
+	 */
+	private static function upgrade_to_1_5_0(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$new_columns = [
+			'personal_id'      => 'VARCHAR(20) NULL',
+			'company_id'       => 'VARCHAR(20) NULL',
+			'identity_type'    => 'VARCHAR(20) NULL',
+			'receipt_delivery' => 'VARCHAR(50) NULL',
+		];
+
+		foreach ($new_columns as $column_name => $column_def) {
+			$column_exists = $wpdb->get_results(
+				$wpdb->prepare(
+					"SHOW COLUMNS FROM {$table} LIKE %s",
+					$column_name
+				)
+			);
+
+			if (empty($column_exists)) {
+				$wpdb->query("ALTER TABLE {$table} ADD COLUMN {$column_name} {$column_def}");
+			}
+		}
+
+		\error_log('WP Donate: Database upgraded to 1.5.0 - added personal_id, company_id, identity_type, receipt_delivery columns');
+	}
+
+	/**
 	 * Create all database tables
 	 *
 	 * @return void
@@ -235,6 +275,10 @@ final class Migration {
 			upload_tax_bureau VARCHAR(50) NULL,
 			join_member VARCHAR(50) NULL,
 			id_number VARCHAR(20) NULL,
+			personal_id VARCHAR(20) NULL,
+			company_id VARCHAR(20) NULL,
+			identity_type VARCHAR(20) NULL,
+			receipt_delivery VARCHAR(50) NULL,
 			gender VARCHAR(20) NULL,
 			birthday VARCHAR(20) NULL,
 			contact_address VARCHAR(255) NULL,

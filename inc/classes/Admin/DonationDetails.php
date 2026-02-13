@@ -113,6 +113,38 @@ final class DonationDetails {
 						'type'     => 'string',
 						'required' => false,
 					],
+					'interaction_method' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'gender' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'birthday_from' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'birthday_to' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'occupation' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'marital_status' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'receipt_delivery' => [
+						'type'     => 'string',
+						'required' => false,
+					],
+					'upload_tax_bureau' => [
+						'type'     => 'string',
+						'required' => false,
+					],
 				],
 			]
 		);
@@ -160,6 +192,17 @@ final class DonationDetails {
 						'required' => true,
 					],
 				],
+			]
+		);
+
+		// Get distinct filter values
+		\register_rest_route(
+			Plugin::$kebab . '/v1',
+			'/donations/filter-options',
+			[
+				'methods'             => 'GET',
+				'callback'            => [__CLASS__, 'get_filter_options'],
+				'permission_callback' => [__CLASS__, 'check_permissions'],
 			]
 		);
 
@@ -263,17 +306,25 @@ final class DonationDetails {
 
 		// Build query args
 		$args = [
-			'date_from'   => $request->get_param('date_from'),
-			'date_to'     => $request->get_param('date_to'),
-			'amount_min'  => $request->get_param('amount_min'),
-			'amount_max'  => $request->get_param('amount_max'),
-			'status'      => $request->get_param('status'),
-			'donor_name'  => $request->get_param('donor_name'),
-			'donor_email' => $request->get_param('donor_email'),
-			'limit'       => $per_page,
-			'offset'      => $offset,
-			'orderby'    => 'donation_date',
-			'order'      => 'DESC',
+			'date_from'          => $request->get_param('date_from'),
+			'date_to'            => $request->get_param('date_to'),
+			'amount_min'         => $request->get_param('amount_min'),
+			'amount_max'         => $request->get_param('amount_max'),
+			'status'             => $request->get_param('status'),
+			'donor_name'         => $request->get_param('donor_name'),
+			'donor_email'        => $request->get_param('donor_email'),
+			'interaction_method' => $request->get_param('interaction_method'),
+			'gender'             => $request->get_param('gender'),
+			'birthday_from'      => $request->get_param('birthday_from'),
+			'birthday_to'        => $request->get_param('birthday_to'),
+			'occupation'         => $request->get_param('occupation'),
+			'marital_status'     => $request->get_param('marital_status'),
+			'receipt_delivery'   => $request->get_param('receipt_delivery'),
+			'upload_tax_bureau'  => $request->get_param('upload_tax_bureau'),
+			'limit'              => $per_page,
+			'offset'             => $offset,
+			'orderby'            => 'donation_date',
+			'order'              => 'DESC',
 		];
 
 		// Get donations
@@ -342,6 +393,10 @@ final class DonationDetails {
 			'upload_tax_bureau'  => $donation->upload_tax_bureau ?? null,
 			'join_member'        => $donation->join_member ?? null,
 			'id_number'          => $donation->id_number ?? null,
+			'personal_id'        => $donation->personal_id ?? null,
+			'company_id'         => $donation->company_id ?? null,
+			'identity_type'      => $donation->identity_type ?? null,
+			'receipt_delivery'   => $donation->receipt_delivery ?? null,
 			'gender'             => $donation->gender ?? null,
 			'birthday'           => $donation->birthday ?? null,
 			'contact_address'    => $donation->contact_address ?? null,
@@ -374,6 +429,44 @@ final class DonationDetails {
 	}
 
 	/**
+	 * Get distinct filter option values from donations table
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public static function get_filter_options(): \WP_REST_Response {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$columns = ['interaction_method', 'gender', 'occupation', 'marital_status', 'receipt_delivery', 'upload_tax_bureau'];
+		$options = [];
+
+		foreach ($columns as $col) {
+			$values = $wpdb->get_col(
+				"SELECT DISTINCT {$col} FROM {$table} WHERE {$col} IS NOT NULL AND {$col} != '' ORDER BY {$col} ASC"
+			);
+			$options[$col] = $values ?: [];
+		}
+
+		// Split interaction_method comma-separated values into individual options
+		if (!empty($options['interaction_method'])) {
+			$split = [];
+			foreach ($options['interaction_method'] as $raw) {
+				$parts = \array_map('trim', \explode(',', $raw));
+				foreach ($parts as $part) {
+					if (!empty($part) && !\in_array($part, $split, true)) {
+						$split[] = $part;
+					}
+				}
+			}
+			\sort($split);
+			$options['interaction_method'] = $split;
+		}
+
+		return new \WP_REST_Response(['data' => $options], 200);
+	}
+
+	/**
 	 * Export CSV
 	 *
 	 * @param \WP_REST_Request $request REST request.
@@ -389,15 +482,23 @@ final class DonationDetails {
 
 		// Build query args from filters
 		$args = [
-			'date_from'   => $filters['date_from'] ?? '',
-			'date_to'     => $filters['date_to'] ?? '',
-			'amount_min'  => $filters['amount_min'] ?? 0,
-			'amount_max'  => $filters['amount_max'] ?? 0,
-			'status'      => $filters['status'] ?? '',
-			'donor_name'  => $filters['donor_name'] ?? '',
-			'donor_email' => $filters['donor_email'] ?? '',
-			'limit'       => 10000, // Large limit for export
-			'offset'      => 0,
+			'date_from'          => $filters['date_from'] ?? '',
+			'date_to'            => $filters['date_to'] ?? '',
+			'amount_min'         => $filters['amount_min'] ?? 0,
+			'amount_max'         => $filters['amount_max'] ?? 0,
+			'status'             => $filters['status'] ?? '',
+			'donor_name'         => $filters['donor_name'] ?? '',
+			'donor_email'        => $filters['donor_email'] ?? '',
+			'interaction_method' => $filters['interaction_method'] ?? '',
+			'gender'             => $filters['gender'] ?? '',
+			'birthday_from'      => $filters['birthday_from'] ?? '',
+			'birthday_to'        => $filters['birthday_to'] ?? '',
+			'occupation'         => $filters['occupation'] ?? '',
+			'marital_status'     => $filters['marital_status'] ?? '',
+			'receipt_delivery'   => $filters['receipt_delivery'] ?? '',
+			'upload_tax_bureau'  => $filters['upload_tax_bureau'] ?? '',
+			'limit'              => 10000, // Large limit for export
+			'offset'             => 0,
 		];
 
 		// Get all donations
@@ -444,7 +545,10 @@ final class DonationDetails {
 			'receipt_sent'       => '收據已寄送',
 			'receipt_no'         => '收據編號',
 			'tax_id'             => '收據抬頭',
-			'id_number'          => '身分證字號/統一編號',
+			'personal_id'        => '身分證字號',
+			'company_id'         => '統一編號',
+			'identity_type'      => '身分類型',
+			'receipt_delivery'   => '收據寄發',
 			'interaction_method' => '互動方式',
 			'need_receipt'       => '是否需要捐款收據',
 			'anonymous_credit'   => '徵信匿名',
@@ -514,8 +618,17 @@ final class DonationDetails {
 					case 'tax_id':
 						$value = $enriched['tax_id'] ?? '';
 						break;
-					case 'id_number':
-						$value = $enriched['id_number'] ?? '';
+					case 'personal_id':
+						$value = $enriched['personal_id'] ?? '';
+						break;
+					case 'company_id':
+						$value = $enriched['company_id'] ?? '';
+						break;
+					case 'identity_type':
+						$value = $enriched['identity_type'] ?? '';
+						break;
+					case 'receipt_delivery':
+						$value = $enriched['receipt_delivery'] ?? '';
 						break;
 					case 'interaction_method':
 						$value = $enriched['interaction_method'] ?? '';
@@ -638,6 +751,9 @@ final class DonationDetails {
 				continue;
 			}
 
+			// Enrich donation data to get payment info
+			$enriched = self::enrich_donation_data($donation);
+
 			// Send email
 			$to      = $donation->donor_email;
 			$headers = [
@@ -647,15 +763,33 @@ final class DonationDetails {
 
 			// Replace placeholders in message
 			$processed_message = \str_replace(
-				['{donor_name}', '{donation_no}', '{amount}', '{donation_date}'],
+				[
+					'{donor_name}',
+					'{donation_no}',
+					'{amount}',
+					'{donation_date}',
+					'{donor_email}',
+					'{receipt_title}',
+					'{personal_id}',
+					'{company_id}',
+					'{payment_type}',
+				],
 				[
 					$donation->donor_name,
 					$donation->donation_no,
 					\number_format((float) $donation->amount),
 					$donation->donation_date,
+					$donation->donor_email,
+					$donation->tax_id ?? '',
+					$donation->personal_id ?? '',
+					$donation->company_id ?? '',
+					$enriched['payment']['payment_type'] ?? '',
 				],
 				$message
 			);
+
+			// Convert newlines to <br> for HTML email
+			$processed_message = \nl2br($processed_message);
 
 			$sent = \wp_mail($to, $subject, $processed_message, $headers);
 

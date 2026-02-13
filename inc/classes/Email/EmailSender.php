@@ -200,15 +200,17 @@ final class EmailSender {
 			return;
 		}
 
-		// Check if donor needs receipt (需要捐款收據)
-		$need_receipt = $donation->need_receipt ?? '';
+		// Check receipt delivery method (收據寄發)
+		// "Electronic" → auto generate PDF and send email
+		// "Paper" → just record, do nothing
+		$receipt_delivery = \strtolower(\trim($donation->receipt_delivery ?? ''));
 
-		if (empty($need_receipt) || !self::is_positive_value($need_receipt)) {
-			\error_log('WP Donate: auto_generate_and_send_receipt - Donor does not need receipt (need_receipt="' . $need_receipt . '"), skipping. Donation ID: ' . $donation_id);
+		if ($receipt_delivery !== 'electronic') {
+			\error_log('WP Donate: auto_generate_and_send_receipt - Receipt delivery is not Electronic (receipt_delivery="' . ($donation->receipt_delivery ?? '') . '"), skipping. Donation ID: ' . $donation_id);
 			return;
 		}
 
-		\error_log('WP Donate: auto_generate_and_send_receipt - Donor requested receipt. Generating PDF for donation ID: ' . $donation_id);
+		\error_log('WP Donate: auto_generate_and_send_receipt - Electronic receipt delivery requested. Generating PDF for donation ID: ' . $donation_id);
 
 		// Generate PDF receipt
 		// This will also fire wp_donate_receipt_generated action which triggers send_receipt_email()
