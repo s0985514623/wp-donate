@@ -507,6 +507,33 @@ final class ThankYouPage {
 	}
 
 	/**
+	 * Render thank-you HTML for Period API return (可被 NewebPayPeriodAPI 呼叫)
+	 * 使用內建完整 HTML 模板，確保 REST API 回應可正確顯示
+	 *
+	 * @param object               $donation Donation object.
+	 * @param object|null          $payment  Payment object.
+	 * @param object|null          $receipt  Receipt object.
+	 * @param array<string, mixed> $decrypted_data Decrypted period/callback data.
+	 * @param bool                 $is_success Whether payment succeeded.
+	 * @return string HTML output.
+	 */
+	public static function render_thank_you_html(object $donation, ?object $payment, ?object $receipt, array $decrypted_data, bool $is_success): string {
+		$template_data = [
+			'donation'       => $donation,
+			'payment'        => $payment,
+			'receipt'        => $receipt,
+			'decrypted_data' => $decrypted_data,
+			'newebpay_params' => [],
+			'is_success'     => $is_success,
+			'is_failure'     => !$is_success,
+		];
+		\ob_start();
+		// 使用內建完整 HTML 模板（含 DOCTYPE、html、head、body），避免 REST 回應只輸出 fragment
+		self::render_default_template($template_data);
+		return \ob_get_clean();
+	}
+
+	/**
 	 * Render error page
 	 *
 	 * @param string $message Error message.

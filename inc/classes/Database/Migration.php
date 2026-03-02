@@ -27,7 +27,7 @@ final class Migration {
 	/**
 	 * Current database version
 	 */
-	const DB_VERSION = '1.5.1';
+	const DB_VERSION = '1.6.0';
 
 	/**
 	 * Constructor
@@ -72,6 +72,11 @@ final class Migration {
 		// Always run this check to handle cases where dbDelta silently failed
 		if (\version_compare($current_version, '1.5.1', '<')) {
 			self::upgrade_to_1_5_0();
+		}
+
+		// Upgrade to 1.6.0: add subscription support (subscription_id, is_recurring on donations)
+		if (\version_compare($current_version, '1.6.0', '<')) {
+			self::upgrade_to_1_6_0();
 		}
 
 		\update_option(self::DB_VERSION_OPTION, self::DB_VERSION);
@@ -236,6 +241,43 @@ final class Migration {
 	}
 
 	/**
+	 * Upgrade to version 1.6.0 - add subscription_id, is_recurring columns to donations
+	 *
+	 * @return void
+	 */
+	private static function upgrade_to_1_6_0(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'donations';
+
+		$new_columns = [
+			'subscription_id' => 'BIGINT UNSIGNED NULL',
+			'is_recurring'    => 'TINYINT(1) NOT NULL DEFAULT 0',
+		];
+
+		foreach ($new_columns as $column_name => $column_def) {
+			$column_exists = $wpdb->get_results(
+				$wpdb->prepare(
+					"SHOW COLUMNS FROM {$table} LIKE %s",
+					$column_name
+				)
+			);
+
+			if (empty($column_exists)) {
+				$wpdb->query("ALTER TABLE {$table} ADD COLUMN {$column_name} {$column_def}");
+			}
+		}
+
+		// Add index for subscription_id
+		$index_exists = $wpdb->get_results("SHOW INDEX FROM {$table} WHERE Key_name = 'idx_subscription_id'");
+		if (empty($index_exists)) {
+			$wpdb->query("ALTER TABLE {$table} ADD KEY idx_subscription_id (subscription_id)");
+		}
+
+		\error_log('WP Donate: Database upgraded to 1.6.0 - added subscription_id, is_recurring columns');
+	}
+
+	/**
 	 * Create all database tables
 	 *
 	 * @return void
@@ -285,6 +327,8 @@ final class Migration {
 			occupation VARCHAR(100) NULL,
 			marital_status VARCHAR(20) NULL,
 			identity VARCHAR(100) NULL,
+			subscription_id BIGINT UNSIGNED NULL,
+			is_recurring TINYINT(1) NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL,
 			PRIMARY KEY (id),
@@ -293,7 +337,8 @@ final class Migration {
 			KEY idx_status_date (status, donation_date),
 			KEY idx_donor_email (donor_email),
 			KEY idx_tax_id (tax_id),
-			KEY idx_form_date (form_id, donation_date)
+			KEY idx_form_date (form_id, donation_date),
+			KEY idx_subscription_id (subscription_id)
 		) {$charset_collate};";
 
 		\dbDelta($donations_sql);
@@ -369,6 +414,41 @@ final class Migration {
 		// Add foreign key for receipts.template_id (after templates table is created)
 		$wpdb->query("ALTER TABLE {$receipts_table} ADD CONSTRAINT fk_receipts_template FOREIGN KEY (template_id) REFERENCES {$templates_table}(id) ON DELETE RESTRICT");
 
+		// Create wp_donation_subscriptions table
+		$subscriptions_table = $prefix . 'donation_subscriptions';
+		$subscriptions_sql   = "CREATE TABLE {$subscriptions_table} (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+			subscription_no VARCHAR(32) NOT NULL,
+			period_no VARCHAR(50) NULL,
+			mer_order_no VARCHAR(50) NOT NULL,
+			donor_name VARCHAR(100) NOT NULL,
+			donor_email VARCHAR(191) NOT NULL,
+			amount INT UNSIGNED NOT NULL,
+			currency CHAR(3) NOT NULL DEFAULT 'TWD',
+			period_type CHAR(1) NOT NULL DEFAULT 'M',
+			period_point VARCHAR(10) NOT NULL DEFAULT '01',
+			period_start_type TINYINT NOT NULL DEFAULT 2,
+			period_times INT UNSIGNED NOT NULL DEFAULT 0,
+			executed_times INT UNSIGNED NOT NULL DEFAULT 0,
+			status VARCHAR(20) NOT NULL DEFAULT 'pending',
+			form_id BIGINT UNSIGNED NOT NULL,
+			entry_id BIGINT UNSIGNED NULL,
+			user_id BIGINT UNSIGNED NULL,
+			first_donation_id BIGINT UNSIGNED NULL,
+			note TEXT NULL,
+			raw_create_response LONGTEXT NULL,
+			created_at DATETIME NOT NULL,
+			updated_at DATETIME NOT NULL,
+			PRIMARY KEY (id),
+			UNIQUE KEY uq_subscription_no (subscription_no),
+			UNIQUE KEY uq_mer_order_no (mer_order_no),
+			KEY idx_period_no (period_no),
+			KEY idx_status (status),
+			KEY idx_donor_email (donor_email)
+		) {$charset_collate};";
+
+		\dbDelta($subscriptions_sql);
+
 		// Create wp_donation_export_logs table
 		$export_logs_table = $prefix . 'donation_export_logs';
 		$export_logs_sql   = "CREATE TABLE {$export_logs_table} (
@@ -398,6 +478,7 @@ final class Migration {
 			$prefix . 'donation_receipts',
 			$prefix . 'donation_payments',
 			$prefix . 'donation_templates',
+			$prefix . 'donation_subscriptions',
 			$prefix . 'donations',
 		];
 

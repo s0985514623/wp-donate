@@ -40,6 +40,17 @@ type DonationRow = {
 		sent_at?: string | null
 		pdf_url?: string | null
 	} | null
+	is_recurring?: boolean
+	subscription_id?: number | null
+	subscription?: {
+		id: number
+		subscription_no: string
+		period_no?: string | null
+		status: string
+		executed_times: number
+		period_times: number
+		amount: number
+	} | null
 }
 
 type DonationsResponse = {
@@ -76,6 +87,8 @@ const ALL_COLUMNS = [
 	'contact_address',
 	'occupation',
 	'marital_status',
+	'donation_type',
+	'subscription_no',
 ] as const
 
 type ColumnKey = (typeof ALL_COLUMNS)[number]
@@ -107,6 +120,8 @@ const COLUMN_LABELS: Record<ColumnKey, string> = {
 	contact_address: '聯絡地址',
 	occupation: '職業',
 	marital_status: '婚姻狀態',
+	donation_type: '捐款類型',
+	subscription_no: '訂閱編號',
 }
 
 /** 身分類型中文對應 */
@@ -725,18 +740,24 @@ export default function DonationDetailsPage() {
 										<td className="p-2">{d.birthday || '-'}</td>
 										<td className="p-2">{d.contact_address || '-'}</td>
 										<td className="p-2">{d.occupation || '-'}</td>
-										<td className="p-2">{d.marital_status || '-'}</td>
-										<td className="p-2">
-											<div className="flex items-center gap-1">
-												<span
-													className={
-														d.receipt?.sent_at
-															? 'text-green-600'
-															: d.receipt?.status === 'generation_failed'
-																? 'text-red-600'
-																: 'text-gray-400'
-													}
-												>
+									<td className="p-2">{d.marital_status || '-'}</td>
+									<td className="p-2">{d.is_recurring ? '定期定額' : '單次捐款'}</td>
+									<td className="p-2">
+										{d.subscription ? (
+											<span className="text-xs font-mono text-blue-600">{d.subscription.subscription_no}</span>
+										) : '-'}
+									</td>
+									<td className="p-2">
+										<div className="flex items-center gap-1">
+											<span
+												className={
+													d.receipt?.sent_at
+														? 'text-green-600'
+														: d.receipt?.status === 'generation_failed'
+															? 'text-red-600'
+															: 'text-gray-400'
+												}
+											>
 													{d.receipt?.sent_at ? '✔' : '✖'}
 												</span>
 												{d.receipt?.receipt_no && d.receipt?.pdf_url ? (

@@ -146,6 +146,8 @@ final class Donation {
 			'occupation'         => isset($data['occupation']) ? \sanitize_text_field($data['occupation']) : null,
 			'marital_status'     => isset($data['marital_status']) ? \sanitize_text_field($data['marital_status']) : null,
 			'identity'           => isset($data['identity']) ? \sanitize_text_field($data['identity']) : null,
+			'subscription_id'    => isset($data['subscription_id']) ? (int) $data['subscription_id'] : null,
+			'is_recurring'       => !empty($data['is_recurring']) ? 1 : 0,
 			'created_at'         => $data['created_at'] ?? $now,
 			'updated_at'         => $now,
 		];
@@ -351,6 +353,18 @@ final class Donation {
 
 		if (isset($data['identity'])) {
 			$update_data['identity'] = \sanitize_text_field($data['identity']);
+		}
+
+		if (isset($data['user_id'])) {
+			$update_data['user_id'] = (int) $data['user_id'];
+		}
+
+		if (isset($data['subscription_id'])) {
+			$update_data['subscription_id'] = (int) $data['subscription_id'];
+		}
+
+		if (isset($data['is_recurring'])) {
+			$update_data['is_recurring'] = !empty($data['is_recurring']) ? 1 : 0;
 		}
 
 		// Always update updated_at

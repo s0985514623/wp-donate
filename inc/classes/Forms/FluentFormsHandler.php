@@ -9,7 +9,9 @@ namespace J7\WpReactPlugin\Forms;
 
 use J7\WpReactPlugin\Plugin;
 use J7\WpReactPlugin\Payment\NewebPayAPI;
+use J7\WpReactPlugin\Payment\NewebPayPeriodAPI;
 use J7\WpReactPlugin\Models\Donation;
+use J7\WpReactPlugin\Models\Subscription;
 
 if (class_exists('J7\WpReactPlugin\Forms\FluentFormsHandler')) {
 	return;
@@ -327,6 +329,33 @@ final class FluentFormsHandler {
 			return;
 		}
 
+		// Detect donation type (single vs recurring)
+		$donation_type = $extracted_data['donation_type'] ?? '';
+		$is_recurring  = self::is_recurring_value($donation_type);
+
+		\error_log('WP Donate: ============================================');
+		\error_log('WP Donate: donation_type raw value = ' . \wp_json_encode($donation_type, JSON_UNESCAPED_UNICODE));
+		\error_log('WP Donate: is_recurring = ' . ($is_recurring ? 'YES' : 'NO'));
+		\error_log('WP Donate: extracted_data keys = ' . \implode(', ', \array_keys($extracted_data)));
+		\error_log('WP Donate: ============================================');
+
+		if ($is_recurring) {
+			// ============================================
+			// 【定期定額流程】Period API
+			// ============================================
+			self::handle_recurring_payment($donation_id, $donation, $extracted_data, $insert_id, $form);
+		} else {
+			// ============================================
+			// 【單次捐款流程】MPG（原有邏輯，完全不變）
+			// ============================================
+			self::handle_onetime_payment($donation_id, $donation, $extracted_data, $insert_id, $form, $form_data);
+		}
+	}
+
+	/**
+	 * Handle one-time payment (original MPG flow, untouched)
+	 */
+	private static function handle_onetime_payment(int $donation_id, object $donation, array $extracted_data, int $insert_id, object $form, array $form_data): void {
 		// Get default payment type from settings (if form doesn't provide one)
 		$settings = \get_option('wp_donate_settings', []);
 		$default_payment_type = $settings['newebpay_default_payment_type'] ?? '';
@@ -351,7 +380,6 @@ final class FluentFormsHandler {
 			'client_back_url'  => self::get_success_page_url(),
 		];
 
-		// 記錄從 Fluent Forms 準備的支付數據
 		\error_log('WP Donate: ============================================');
 		\error_log('WP Donate: Fluent Forms 準備的支付數據（發送到藍新前）:');
 		\error_log('WP Donate: Form ID: ' . $form->id . ', Submission ID: ' . $insert_id);
@@ -359,16 +387,6 @@ final class FluentFormsHandler {
 		\error_log('WP Donate: Payment Data: ' . \wp_json_encode($payment_data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
 		\error_log('WP Donate: ============================================');
 
-		// ============================================
-		// 【步驟 1】準備藍新支付請求（後端）
-		// ============================================
-		// 此步驟會：
-		// 1. 準備支付參數（MerchantID, Amount, OrderNo 等）
-		// 2. 使用 AES-256-CBC 加密 TradeInfo
-		// 3. 計算 TradeSha（SHA256 簽名）
-		// 4. 返回支付請求數據（包含 api_url, merchant_id, trade_info, trade_sha）
-		// 注意：此步驟只是準備數據，尚未實際發送到藍新
-		// ============================================
 		$payment_request = NewebPayAPI::create_payment($payment_data);
 
 		if ($payment_request === false) {
@@ -378,18 +396,91 @@ final class FluentFormsHandler {
 			return;
 		}
 
-		// Store payment request and donation ID
+		self::store_payment_request($insert_id, $donation_id, $payment_request, $form);
+		\do_action('wp_donate_payment_created', $donation_id, $insert_id, $form_data, $form, $payment_request);
+	}
+
+	/**
+	 * Handle recurring payment (Period API flow)
+	 */
+	private static function handle_recurring_payment(int $donation_id, object $donation, array $extracted_data, int $insert_id, object $form): void {
+		\error_log('WP Donate: === Recurring donation detected ===');
+
+		$period_settings = \get_option('wp_donate_settings', []);
+
+		// 定期捐款期數：優先從表單 recurring_period_times 取得，否則用全域設定
+		$period_times = self::parse_period_times_from_form(
+			$extracted_data['recurring_period_times'] ?? null,
+			$period_settings['period_times'] ?? 0
+		);
+
+		// Create Subscription record
+		$subscription_no = Subscription::generate_subscription_no();
+		$subscription_id = Subscription::create([
+			'subscription_no'   => $subscription_no,
+			'mer_order_no'      => $donation->donation_no,
+			'donor_name'        => $donation->donor_name,
+			'donor_email'       => $donation->donor_email,
+			'amount'            => (int) $donation->amount,
+			'period_type'       => $period_settings['period_type'] ?? 'M',
+			'period_point'      => $period_settings['period_point'] ?? '01',
+			'period_start_type' => (int) ($period_settings['period_start_type'] ?? 2),
+			'period_times'      => $period_times,
+			'form_id'           => (int) $form->id,
+			'entry_id'          => $insert_id,
+			'user_id'           => $donation->user_id ? (int) $donation->user_id : null,
+			'first_donation_id' => $donation_id,
+		]);
+
+		if (!$subscription_id) {
+			\error_log('WP Donate: Failed to create subscription record');
+			Donation::update($donation_id, ['status' => Donation::STATUS_FAILED]);
+			return;
+		}
+
+		// Link donation to subscription
+		Donation::update($donation_id, [
+			'subscription_id' => $subscription_id,
+			'is_recurring'    => 1,
+		]);
+
+		\error_log('WP Donate: Subscription created, id=' . $subscription_id . ', no=' . $subscription_no);
+
+		// Prepare Period API request（period_times 來自表單 dropdown 或全域設定）
+		$payment_request = NewebPayPeriodAPI::create_period([
+			'mer_order_no'     => $donation->donation_no,
+			'amount'           => (int) $donation->amount,
+			'prod_desc'        => $extracted_data['item_desc'] ?? $form->title ?? '定期定額捐款',
+			'payer_email'      => $donation->donor_email,
+			'period_type'      => $period_settings['period_type'] ?? 'M',
+			'period_point'     => $period_settings['period_point'] ?? '01',
+			'period_start_type' => (int) ($period_settings['period_start_type'] ?? 2),
+			'period_times'     => $period_times,
+			'client_back_url'  => self::get_success_page_url(),
+		]);
+
+		if ($payment_request === false) {
+			\error_log('WP Donate: Failed to create period payment request');
+			Donation::update($donation_id, ['status' => Donation::STATUS_FAILED]);
+			Subscription::update($subscription_id, ['status' => Subscription::STATUS_TERMINATED]);
+			return;
+		}
+
+		self::store_payment_request($insert_id, $donation_id, $payment_request, $form);
+		\do_action('wp_donate_payment_created', $donation_id, $insert_id, [], $form, $payment_request);
+	}
+
+	/**
+	 * Store payment request data for frontend redirect
+	 */
+	private static function store_payment_request(int $insert_id, int $donation_id, array $payment_request, object $form): void {
 		\error_log('WP Donate: Storing payment request for submission ' . $insert_id);
 
-		// 1) Store in WordPress transient (最可靠，前端可透過 REST API 取得)
 		\set_transient('wp_donate_payment_' . $insert_id, $payment_request, 30 * MINUTE_IN_SECONDS);
-		\error_log('WP Donate: Payment request stored in transient: wp_donate_payment_' . $insert_id);
 
-		// 2) Also store in Fluent Forms submission meta (for backward compatibility)
 		if (class_exists('\FluentForm\App\Helpers\Helper')) {
 			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_donation_id', $donation_id, $form->id);
 			\FluentForm\App\Helpers\Helper::setSubmissionMeta($insert_id, '_wp_donate_payment_request', $payment_request, $form->id);
-			\error_log('WP Donate: Payment request stored using Helper');
 		} else {
 			if (function_exists('wpFluent')) {
 				wpFluent()->table('fluentform_submission_meta')->insert([
@@ -408,13 +499,63 @@ final class FluentFormsHandler {
 					'created_at'  => \current_time('mysql'),
 					'updated_at'  => \current_time('mysql'),
 				]);
-				\error_log('WP Donate: Payment request stored using wpFluent');
+			}
+		}
+	}
+
+	/**
+	 * Parse period_times from form dropdown value.
+	 * 表單選項可為數字（3, 6, 12, 24）或文字（無限期、不限制），0/空值/無限期 → 999
+	 *
+	 * @param mixed $form_value 表單 recurring_period_times 的值
+	 * @param int   $fallback   表單無值時的預設（全域設定）
+	 * @return int 1-999，999 表示無限期
+	 */
+	private static function parse_period_times_from_form($form_value, int $fallback = 0): int {
+		if ($form_value === null || $form_value === '') {
+			$raw = $fallback;
+		} else {
+			$str = \trim((string) $form_value);
+			$unlimited_keywords = ['無限期', '不限制', '無限', 'unlimited', '∞'];
+			foreach ($unlimited_keywords as $kw) {
+				if (\mb_stripos($str, $kw) !== false) {
+					return 999;
+				}
+			}
+			$raw = \ctype_digit($str) ? (int) $str : (int) \preg_replace('/\D/', '', $str);
+			if ($raw <= 0) {
+				$raw = $fallback;
+			}
+		}
+		$val = (int) $raw;
+		return ($val <= 0) ? 999 : \min(999, $val);
+	}
+
+	/**
+	 * Check if a donation_type value indicates recurring.
+	 * Uses substring matching to handle values like "定期定額捐款", "monthly donation", etc.
+	 */
+	private static function is_recurring_value($value): bool {
+		if (empty($value)) {
+			return false;
+		}
+		$value = \strtolower(\trim((string) $value));
+
+		// Exact matches
+		$exact = ['recurring', 'monthly', 'period', '定期定額', '定期', '每月'];
+		if (\in_array($value, $exact, true)) {
+			return true;
+		}
+
+		// Substring / keyword matches (handles "定期定額捐款", "monthly donation", etc.)
+		$keywords = ['定期定額', '定期', 'recurring', 'monthly', 'period'];
+		foreach ($keywords as $kw) {
+			if (\mb_strpos($value, $kw) !== false) {
+				return true;
 			}
 		}
 
-
-		// Trigger action for payment processing
-		\do_action('wp_donate_payment_created', $donation_id, $insert_id, $form_data, $form, $payment_request);
+		return false;
 	}
 
 	/**

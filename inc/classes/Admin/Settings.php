@@ -300,6 +300,41 @@ final class Settings {
 			]
 		);
 
+		// Register Period (定期定額) settings section
+		\add_settings_section(
+			'wp_donate_period_section',
+			\esc_html__('定期定額設定', 'wp_donate'),
+			[__CLASS__, 'render_period_section_description'],
+			self::MENU_SLUG
+		);
+
+		\add_settings_field(
+			'wp_donate_period_point',
+			\esc_html__('每月扣款日', 'wp_donate'),
+			[__CLASS__, 'render_period_point_field'],
+			self::MENU_SLUG,
+			'wp_donate_period_section',
+			['label_for' => 'wp_donate_period_point']
+		);
+
+		\add_settings_field(
+			'wp_donate_period_times',
+			\esc_html__('總期數', 'wp_donate'),
+			[__CLASS__, 'render_period_times_field'],
+			self::MENU_SLUG,
+			'wp_donate_period_section',
+			['label_for' => 'wp_donate_period_times']
+		);
+
+		\add_settings_field(
+			'wp_donate_period_start_type',
+			\esc_html__('首期扣款方式', 'wp_donate'),
+			[__CLASS__, 'render_period_start_type_field'],
+			self::MENU_SLUG,
+			'wp_donate_period_section',
+			['label_for' => 'wp_donate_period_start_type']
+		);
+
 		// Register Permissions settings section
 		\add_settings_section(
 			'wp_donate_permissions_section',
@@ -418,7 +453,20 @@ final class Settings {
 			$sanitized['view_details_roles'] = \array_map('sanitize_text_field', $roles);
 		}
 
-		// Add more sanitization here for future expansion
+		// Period settings
+		if (isset($input['period_point'])) {
+			$pp = \sanitize_text_field($input['period_point']);
+			$sanitized['period_point'] = (\intval($pp) >= 1 && \intval($pp) <= 28) ? \str_pad($pp, 2, '0', STR_PAD_LEFT) : '01';
+		}
+
+		if (isset($input['period_times'])) {
+			$sanitized['period_times'] = \max(0, (int) $input['period_times']);
+		}
+
+		if (isset($input['period_start_type'])) {
+			$pst = (int) $input['period_start_type'];
+			$sanitized['period_start_type'] = \in_array($pst, [1, 2, 3], true) ? $pst : 2;
+		}
 
 		return $sanitized;
 	}
@@ -777,6 +825,50 @@ final class Settings {
 		<?php
 	}
 
+	// ------------------------------------------------------------------
+	// Period (定期定額) section renders
+	// ------------------------------------------------------------------
+
+	public static function render_period_section_description(): void {
+		echo '<p>' . \esc_html__('當捐款人選擇「定期定額」時，系統將使用藍新金流 Period API 進行信用卡定期扣款。僅支援信用卡付款。', 'wp_donate') . '</p>';
+	}
+
+	public static function render_period_point_field(): void {
+		$settings = \get_option('wp_donate_settings', []);
+		$value    = $settings['period_point'] ?? '01';
+		?>
+		<select name="wp_donate_settings[period_point]" id="wp_donate_period_point">
+			<?php for ($d = 1; $d <= 28; $d++) : $dv = \str_pad((string) $d, 2, '0', STR_PAD_LEFT); ?>
+				<option value="<?php echo \esc_attr($dv); ?>" <?php \selected($value, $dv); ?>><?php echo \esc_html($dv); ?></option>
+			<?php endfor; ?>
+		</select>
+		<p class="description"><?php echo \esc_html__('每月的哪一天進行扣款（01–28）。', 'wp_donate'); ?></p>
+		<?php
+	}
+
+	public static function render_period_times_field(): void {
+		$settings = \get_option('wp_donate_settings', []);
+		$value    = $settings['period_times'] ?? '0';
+		?>
+		<input type="number" name="wp_donate_settings[period_times]" id="wp_donate_period_times"
+			value="<?php echo \esc_attr($value); ?>" class="small-text" min="0" max="999">
+		<p class="description"><?php echo \esc_html__('0 = 無限期（直到手動取消），其他數字 = 指定扣款期數。', 'wp_donate'); ?></p>
+		<?php
+	}
+
+	public static function render_period_start_type_field(): void {
+		$settings = \get_option('wp_donate_settings', []);
+		$value    = $settings['period_start_type'] ?? '1';
+		?>
+		<select name="wp_donate_settings[period_start_type]" id="wp_donate_period_start_type">
+			<option value="1" <?php \selected($value, '1'); ?>><?php echo \esc_html__('1 - 立即扣款（送出即扣首期，推薦）', 'wp_donate'); ?></option>
+			<option value="2" <?php \selected($value, '2'); ?>><?php echo \esc_html__('2 - 驗證卡片後依排程扣款（首期僅驗證不扣款，會收到取消授權通知）', 'wp_donate'); ?></option>
+			<option value="3" <?php \selected($value, '3'); ?>><?php echo \esc_html__('3 - 指定日期開始扣款', 'wp_donate'); ?></option>
+		</select>
+		<p class="description"><?php echo \esc_html__('若要首期立即扣款，請選擇 1。選擇 2 時首期僅驗證卡片，實際扣款從第二期開始。', 'wp_donate'); ?></p>
+		<?php
+	}
+
 	/**
 	 * Render permissions section description
 	 *
@@ -916,6 +1008,9 @@ final class Settings {
 			'occupation'        => ['label' => \esc_html__('職業', 'wp_donate'), 'required' => false, 'types' => ['input_text', 'radio', 'select']],
 			'marital_status'    => ['label' => \esc_html__('婚姻狀態', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 			'receipt_delivery'  => ['label' => \esc_html__('收據寄發', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'donation_type'     => ['label' => \esc_html__('捐款類別（單次/定期定額）', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'recurring_payment_method' => ['label' => \esc_html__('定期定額捐款方式', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
+			'recurring_period_times'   => ['label' => \esc_html__('定期捐款期數', 'wp_donate'), 'required' => false, 'types' => ['radio', 'select']],
 		];
 
 		// Extract available fields from schema for dropdown

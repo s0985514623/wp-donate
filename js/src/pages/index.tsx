@@ -1,6 +1,7 @@
 import ReportsPage from '@/pages/wp-donate/ReportsPage'
 import DonationDetailsPage from '@/pages/wp-donate/DonationDetailsPage'
 import PDFTemplatePage from '@/pages/wp-donate/PDFTemplatePage'
+import SubscriptionListPage from '@/pages/wp-donate/SubscriptionListPage'
 
 function DefaultPage() {
 	const root = document.querySelector('#my_app') as HTMLElement | null
@@ -13,6 +14,7 @@ function DefaultPage() {
 	if (page === 'reports') return <ReportsPage />
 	if (page === 'details') return <DonationDetailsPage />
 	if (page === 'pdf-template') return <PDFTemplatePage />
+	if (page === 'subscriptions') return <SubscriptionListPage />
 
 	// Fallback (front-end / other screens)
 	return (

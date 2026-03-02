@@ -33,10 +33,12 @@ final class Bootstrap {
 		Admin\DonationDetails::instance();
 		Admin\PDFTemplate::instance();
 		Payment\NewebPayAPI::instance();
+		Payment\NewebPayPeriodAPI::instance();
 		Forms\FluentFormsHandler::instance();
 		PDF\PDFGenerator::instance();
 		Email\EmailSender::instance();
 		Utils\ErrorNotifier::instance();
+		Admin\SubscriptionList::instance();
 
 		\add_action( 'admin_enqueue_scripts', [ __CLASS__, 'admin_enqueue_script' ], 99 );
 		\add_action( 'wp_enqueue_scripts', [ __CLASS__, 'frontend_enqueue_script' ], 99 );
@@ -60,6 +62,7 @@ final class Bootstrap {
 			Admin\Reports::MENU_SLUG,
 			Admin\DonationDetails::MENU_SLUG,
 			Admin\PDFTemplate::MENU_SLUG,
+			Admin\SubscriptionList::MENU_SLUG,
 		];
 
 		// Check if current page is one of our pages
@@ -311,13 +314,21 @@ final class Bootstrap {
 				'style': 'display: none;'
 			});
 
-			form.append($('<input>', { 'type': 'hidden', 'name': 'MerchantID', 'value': paymentData.merchant_id || '' }));
-			form.append($('<input>', { 'type': 'hidden', 'name': 'TradeInfo', 'value': paymentData.trade_info || '' }));
-			form.append($('<input>', { 'type': 'hidden', 'name': 'TradeSha', 'value': paymentData.trade_sha || '' }));
-			form.append($('<input>', { 'type': 'hidden', 'name': 'Version', 'value': paymentData.version || '2.0' }));
+			if (paymentData.is_period) {
+				// Period API: MerchantID_ / PostData_ (note trailing underscores)
+				form.append($('<input>', { 'type': 'hidden', 'name': 'MerchantID_', 'value': paymentData.merchant_id_ || '' }));
+				form.append($('<input>', { 'type': 'hidden', 'name': 'PostData_', 'value': paymentData.post_data_ || '' }));
+				console.log('WP Donate: Submitting PERIOD form to:', paymentData.api_url);
+			} else {
+				// MPG API: MerchantID / TradeInfo / TradeSha / Version
+				form.append($('<input>', { 'type': 'hidden', 'name': 'MerchantID', 'value': paymentData.merchant_id || '' }));
+				form.append($('<input>', { 'type': 'hidden', 'name': 'TradeInfo', 'value': paymentData.trade_info || '' }));
+				form.append($('<input>', { 'type': 'hidden', 'name': 'TradeSha', 'value': paymentData.trade_sha || '' }));
+				form.append($('<input>', { 'type': 'hidden', 'name': 'Version', 'value': paymentData.version || '2.0' }));
+				console.log('WP Donate: Submitting MPG form to:', paymentData.api_url);
+			}
 
 			$('body').append(form);
-			console.log('WP Donate: Submitting payment form to:', paymentData.api_url);
 			form.submit();
 		}
 

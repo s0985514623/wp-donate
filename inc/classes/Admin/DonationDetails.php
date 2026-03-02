@@ -9,6 +9,7 @@ namespace J7\WpReactPlugin\Admin;
 
 use J7\WpReactPlugin\Plugin;
 use J7\WpReactPlugin\Models\Donation;
+use J7\WpReactPlugin\Models\Subscription;
 
 if (class_exists('J7\WpReactPlugin\Admin\DonationDetails')) {
 	return;
@@ -403,6 +404,9 @@ final class DonationDetails {
 			'occupation'         => $donation->occupation ?? null,
 			'marital_status'     => $donation->marital_status ?? null,
 			'identity'           => $donation->identity ?? null,
+			'is_recurring'       => !empty($donation->is_recurring) ? true : false,
+			'subscription_id'    => $donation->subscription_id ?? null,
+			'subscription'       => null,
 			'payment'            => null,
 			'receipt'            => null,
 		];
@@ -423,6 +427,21 @@ final class DonationDetails {
 				'sent_at'    => $receipt->sent_at,
 				'pdf_url'    => $receipt->pdf_url,
 			];
+		}
+
+		if (!empty($donation->subscription_id)) {
+			$sub = Subscription::get((int) $donation->subscription_id);
+			if ($sub) {
+				$enriched['subscription'] = [
+					'id'              => (int) $sub->id,
+					'subscription_no' => $sub->subscription_no,
+					'period_no'       => $sub->period_no,
+					'status'          => $sub->status,
+					'executed_times'  => (int) $sub->executed_times,
+					'period_times'    => (int) $sub->period_times,
+					'amount'          => (int) $sub->amount,
+				];
+			}
 		}
 
 		return $enriched;
